@@ -1,8 +1,10 @@
-= Code Snippets and Auto-Completion
+= Auto-Completion and Code Snippets
 :experimental:
+:page-toclevels: 3
 
-The Semantic Models extension provides intelligent code completion, pre-built snippet templates, and context-aware value suggestions for authoring SAMM Aspect Models in Turtle (`.ttl`).
+The Semantic Models extension provides intelligent code completion, pre-built snippet templates, and context-aware value suggestions for authoring xref:samm-specification:ROOT:index.adoc[SAMM] Aspect Models in Turtle (`.ttl`).
 These features help you write models faster, reduce syntax errors, and explore SAMM constructs effortlessly without memorizing complex syntax.
+This page also describes the keyboard shortcuts (keystrokes) for triggering completion and navigating snippets.
  +
  +
 ++++
@@ -17,9 +19,7 @@ Completion suggestions appear automatically as you type, or can be triggered man
 NOTE: kbd:[Ctrl+Space] may already be used by your operating system. In that case, try kbd:[Option+Esc] on macOS, run *Trigger Suggest* from the Command Palette, or assign a different shortcut to the *Trigger Suggest* command in *Keyboard Shortcuts*.
 
 * *Context-Aware Filtering:* The editor understands where your cursor is positioned—whether you are in the document header, defining a top-level element, adding attributes inside an element, editing the `samm:properties` list, or declaring an inline characteristic. Only valid and applicable templates are shown.
-* *Automatic Prefix & Version Adaptation:* Snippets dynamically resolve and adapt to the prefixes declared in your document (such as `:`, `samm:`, `samm-c:`, `samm-e:`, `unit:`, `xsd:`) as well as the SAMM version that the document declares. The `samm-c:` and `unit:` prefixes are used only when they point to the same SAMM version as `samm:`. If a document declares more than one SAMM meta-model version, no templates are offered.
-* *Placeholder Navigation:* Press kbd:[Tab] to navigate sequentially between placeholder fields (e.g., element names, descriptions, data types) and kbd:[Shift+Tab] to jump back to previous placeholders.
-* *Choice Dropdowns:* Where applicable, placeholders present a dropdown list of valid choices (such as XSD data types, range bound definitions, or character encodings).
+* *Automatic Prefix and Version Adaptation:* Snippets dynamically resolve and adapt to the prefixes declared in your document (such as `:`, `samm:`, `samm-c:`, `samm-e:`, `unit:`, `xsd:`) as well as the SAMM version that the document declares. The `samm-c:` and `unit:` prefixes are used only when they point to the same SAMM version as `samm:`. If a document declares more than one SAMM meta-model version, no templates are offered.
 
 Snippet matching is case-insensitive and uses the element or attribute name, plus the additional search keywords listed below. Exact matches appear first, followed by name prefixes, word or CamelCase boundaries, and substring matches. For example, `meas` finds `Measurement`, and `name` finds `preferredName`. Plain-word attribute searches match name prefixes and word boundaries only; use a declared SAMM prefix to search within a name (e.g., `samm:ri` finds `description`).
 
@@ -31,8 +31,15 @@ Some snippets also have additional search keywords:
 
 '''
 
+== Snippet Completion
+
+Snippets insert complete templates for SAMM elements and their attributes:
+
+* *Placeholder Navigation:* Press kbd:[Tab] to navigate sequentially between placeholder fields (e.g., element names, descriptions, data types) and kbd:[Shift+Tab] to jump back to previous placeholders.
+* *Choice Dropdowns:* Where applicable, placeholders present a dropdown list of valid choices (such as XSD data types, range bound definitions, or character encodings).
+
 [#document-setup]
-== 1. Document Setup
+=== Document Setup
 
 When creating a new Aspect Model file, generate standard namespace prefixes in a single step:
 
@@ -58,17 +65,15 @@ When creating a new Aspect Model file, generate standard namespace prefixes in a
 
 If the document has no prefix declarations yet, this template also appears when you trigger completion on an empty line. All other templates appear only after the document declares the SAMM meta-model namespace (`samm:`).
 
-'''
+=== Meta Model Elements
 
-== 2. Core Metamodel Elements
-
-Core metamodel elements define the primary structure of an Aspect Model. You can invoke these templates at the root level of your Turtle document.
+xref:samm-specification:ROOT:meta-model-elements.adoc[Meta model elements] define the primary structure of an Aspect Model. You can invoke these templates at the root level of your Turtle document.
 
 Type the trigger word at the start of a new or existing empty line, where a new element would begin (for example `Aspect`).
 
 The templates use the prefixes declared in your document. Besides `samm:`, every template needs a prefix for your model namespace (usually `:`). Templates for `samm-c:` classes also need `samm-c:`, templates that insert an XSD type (such as `xsd:string`) need `xsd:`, and templates that insert a unit (`Measurement`, `Quantifiable`, `Duration`, and `Unit`) need `unit:`. Use the template from <<document-setup,Document Setup>> to create them. If a required prefix is missing, the template is not shown. The same rule applies to the inline and attribute templates in the following sections.
 
-=== Top-Level Definitions
+==== Top-Level Definitions
 
 [cols="22%,28%,50%",options="header"]
 |===
@@ -102,7 +107,7 @@ The templates use the prefixes declared in your document. Besides `samm:`, every
 | Custom unit definition with preferred name, symbol, reference unit, and conversion factors.
 |===
 
-=== Property Modifiers & Inline Properties
+==== Property Modifiers and Inline Properties
 
 When editing the `samm:properties ( ... )` list inside an Aspect or Entity, type `[` followed by the trigger keyword (e.g., `[optional`) to insert an inline blank-node property configuration:
 
@@ -123,15 +128,13 @@ When editing the `samm:properties ( ... )` list inside an Aspect or Entity, type
 | Specializes an inherited abstract property in an extending entity (requires `samm:extends` on the enclosing entity): `[ samm:extends :abstractProperty ; samm:characteristic :CharacteristicName ]`.
 |===
 
-'''
+=== Characteristics
 
-== 3. Characteristic Types
-
-Characteristics specify the data type, structure, and constraints of properties. The language server provides snippets both as **standalone top-level definitions** and as **anonymous inline blank nodes** (`[ a samm-c:... ]`).
+xref:samm-specification:ROOT:characteristics.adoc[Characteristics] specify the data type, structure, and constraints of properties. The language server provides snippets both as **standalone top-level definitions** and as **anonymous inline blank nodes** (`[ a samm-c:... ]`).
 
 TIP: To insert an anonymous inline characteristic at a characteristic object position (such as `samm:characteristic`, `samm-c:elementCharacteristic`, `samm-c:baseCharacteristic`, `samm-c:left`, or `samm-c:right`), type `[` followed by the characteristic name (e.g., `[Characteristic` or `[Measurement`).
 
-=== Primitive & Value Characteristics
+==== Primitive and Value Characteristics
 
 [cols="20%,25%,25%,30%",options="header"]
 |===
@@ -154,7 +157,9 @@ TIP: To insert an anonymous inline characteristic at a characteristic object pos
 | Classification code or identifier representation.
 |===
 
-=== Quantities, Measurements & Durations
+==== Quantities, Measurements, and Durations
+
+These characteristics refer to xref:samm-specification:ROOT:units.adoc[units] from the SAMM unit catalog.
 
 [cols="20%,25%,25%,30%",options="header"]
 |===
@@ -173,7 +178,7 @@ TIP: To insert an anonymous inline characteristic at a characteristic object pos
 | Temporal duration with standard time units (e.g., `unit:secondUnitOfTime`).
 |===
 
-=== Collections & Complex Types
+==== Collections and Complex Types
 
 [cols="20%,25%,25%,30%",options="header"]
 |===
@@ -216,11 +221,9 @@ TIP: To insert an anonymous inline characteristic at a characteristic object pos
 | Compound value constructed from multiple elements with a deconstruction rule.
 |===
 
-'''
+=== Constraints
 
-== 4. Constraint Types
-
-Constraints define validation rules and restrictions on characteristics. They can be declared as standalone top-level elements or as anonymous inline blank nodes under `samm-c:constraint`:
+xref:samm-specification:ROOT:characteristics.adoc#constraints[Constraints] define validation rules and restrictions on characteristics. They can be declared as standalone top-level elements or as anonymous inline blank nodes under `samm-c:constraint`:
 
 [cols="22%,28%,25%,25%",options="header"]
 |===
@@ -257,10 +260,8 @@ Constraints define validation rules and restrictions on characteristics. They ca
 
 TIP: When editing the object of `samm-c:constraint`, type `[` followed by the constraint name (e.g., `samm-c:constraint [RangeConstraint`) to insert the anonymous inline constraint `[ a samm-c:... ]` block with all required fields.
 
-'''
-
 [#element-attributes]
-== 5. Element Attributes
+=== Element Attributes
 
 Inside an element that already has a SAMM type (for example `:speed a samm:Property ;`), the extension offers snippets for the attributes (predicates) of that element type. Place the cursor where the next attribute would begin, usually on a new line after a `;`, and then do one of the following:
 
@@ -270,7 +271,7 @@ Inside an element that already has a SAMM type (for example `:speed a samm:Prope
 
 Each attribute is inserted with the prefix of its own namespace. For example, `samm:dataType` uses the `samm:` prefix and `samm-c:unit` uses the `samm-c:` prefix. When you type a prefix, only the attributes of that namespace are shown: `samm:` lists `samm:dataType` but not `samm-c:unit`. While you are still typing the prefix, the word `samm` finds the attributes of both namespaces, and `samm-c` finds only the `samm-c:` attributes.
 
-=== Attributes per Element Type
+==== Attributes per Element Type
 
 Every SAMM element gets `samm:preferredName`, `samm:description`, and `samm:see`. The following table lists the additional attributes for each element type:
 
@@ -325,7 +326,7 @@ Every SAMM element gets `samm:preferredName`, `samm:description`, and `samm:see`
 
 An attribute that the element already has is not offered again. The exceptions are `samm:see` and `samm-c:constraint`, which can appear more than once.
 
-=== Inserted Code
+==== Inserted Code
 
 Most attribute snippets insert the attribute with a placeholder for its value. Some examples:
 
@@ -355,14 +356,14 @@ NOTE: The completion service automatically adapts the trailing statement separat
 
 '''
 
-== 6. Smart Attribute Value Suggestions
+== Value Completion
 
 In addition to full code snippets, the extension provides context-aware value completions when editing predicate values:
 
-* **Data Types (`samm:dataType`):** Generally suggests standard XSD types (`xsd:string`, `xsd:integer`, `xsd:boolean`, `xsd:decimal`, `xsd:dateTime`, etc.), `rdf:langString`, `samm:curie`, and entities defined in the current document. For `SingleEntity`, suggestions contain predefined SAMM entities (e.g., `samm-e:FileResource`) and entities from the current document, without primitive datatypes. For `TimeSeries`, suggestions contain `samm-e:TimeSeriesEntity` and entities in the current document that directly extend it.
+* **Data Types (`samm:dataType`):** Generally suggests standard XSD xref:samm-specification:ROOT:datatypes.adoc[data types] (`xsd:string`, `xsd:integer`, `xsd:boolean`, `xsd:decimal`, `xsd:dateTime`, etc.), `rdf:langString`, `samm:curie`, and entities defined in the current document. For `SingleEntity`, suggestions contain predefined SAMM entities (e.g., `samm-e:FileResource`) and entities from the current document, without primitive datatypes. For `TimeSeries`, suggestions contain `samm-e:TimeSeriesEntity` and entities in the current document that directly extend it.
 * **Measurement Units (`samm-c:unit`, `samm:referenceUnit`):** Search and auto-complete for more than 1,000 standard physical units from the SAMM unit catalog. When editing a `Duration`, suggestions are filtered to time units, with common units such as seconds, minutes, hours, and days prioritized.
 * **MIME Types (`samm-e:mimeType`):** Quick completion for standard MIME types (e.g., `application/json`, `text/turtle`, `application/pdf`, `image/png`, `model/step`) with human-readable format descriptions.
-* **Languages & Locales (`samm-c:languageCode`, `samm-c:localeCode`):** Full list of ISO 639-1 language codes (with common languages like `en`, `de`, `fr`, `es` prioritized) and a curated list of common BCP 47 locales (`en-US`, `de-DE`, etc.).
+* **Languages and Locales (`samm-c:languageCode`, `samm-c:localeCode`):** Full list of ISO 639-1 language codes (with common languages like `en`, `de`, `fr`, `es` prioritized) and a curated list of common BCP 47 locales (`en-US`, `de-DE`, etc.).
 * **Bounds (`samm-c:lowerBoundDefinition`, `samm-c:upperBoundDefinition`):** Suggests `samm-c:AT_LEAST` and `samm-c:GREATER_THAN` for lower bounds, and `samm-c:AT_MOST` and `samm-c:LESS_THAN` for upper bounds.
 * **Encodings (`samm:value` under `EncodingConstraint`):** Suggests standard character sets such as `samm:UTF-8`, `samm:US-ASCII`, `samm:ISO-8859-1`, `samm:UTF-16`, etc.
 * **Characteristics (`samm:characteristic`, `samm-c:elementCharacteristic`, `samm-c:baseCharacteristic`, `samm-c:left`, `samm-c:right`):** Auto-completes predefined characteristics (`samm-c:Text`, `samm-c:Timestamp`, etc.) and named characteristics defined in the current document. For a `SingleEntity` or `Duration` subject, predefined suggestions are restricted to `samm-c:SingleEntity` or `samm-c:Duration`, respectively; characteristics from the current document remain available.
@@ -372,3 +373,9 @@ In addition to full code snippets, the extension provides context-aware value co
 * **RDF Types (`a`, `rdf:type`):** Suggests SAMM core classes, characteristic classes, constraint classes, `samm:Unit`, and `samm:QuantityKind`. Inside an anonymous blank node, suggestions are scoped to the enclosing predicate where supported: for example, characteristic classes under `samm:characteristic`, constraint classes under `samm-c:constraint`, or `samm:Property` inside a `samm:properties` list.
 
 NOTE: Entity, characteristic, and abstract property references described above are collected from the current Turtle document. These suggestions do not scan other files in the workspace.
+
+'''
+
+== Inline Completion
+
+// TODO: Document inline completion.
