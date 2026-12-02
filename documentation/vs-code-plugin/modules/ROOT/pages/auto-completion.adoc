@@ -378,4 +378,85 @@ NOTE: Entity, characteristic, and abstract property references described above a
 
 == Inline Completion
 
-// TODO: Document inline completion.
+In addition to the completion list, the language server offers _inline completion_: a single, unambiguous suggestion is shown as ghost text at the cursor while you type. Accept it to insert the text.
+
+Inline completion is more conservative than the completion list. It only suggests something when there is exactly one valid candidate, so it never guesses between alternatives.
+
+=== Predicates with a Single Object
+
+When you type the start of a predicate, the suggestion contains the predicate together with its object, if the document has exactly one valid object for it.
+
+The suggestion appears as ghost text: faded text after the cursor that is not yet part of the document.
+
+++++
+<pre style="background: #f6f8fa; padding: 0.75em; border-radius: 6px;"><code>:Engine a samm:Aspect ;
+    samm:properties ( :coolantTemperature ) ;
+    samm:operations ( ) .
+
+:coolantTemperature a samm:Property ;
+    samm:chara<span style="color: #24292e; font-weight: bold;">|</span><span style="color: #8a8a8a; font-style: italic;">cteristic :CoolantTemperature</span> .
+
+:CoolantTemperature a samm:Characteristic ;
+    samm:dataType xsd:int .</code></pre>
+++++
+
+Accepting the suggestion inserts `samm:characteristic :CoolantTemperature`.
+
+The following predicates are never completed this way:
+
+* `samm:dataType`, because it takes one of many data types.
+* `samm:properties`, because it takes a list.
+* `samm:extends`, because the SAMM meta model does not define an expected class for it.
+* Any predicate with several possible objects in the document, such as two characteristics.
+
+=== Object Values
+
+When you type the start of an object name, the suggestion completes it to a single existing element of the document: a reference to an item you have already defined. The element must be of the expected class or one of its subclasses. Only elements whose name starts with the typed text are considered. The expected class depends on the predicate: for example, `samm:characteristic` expects characteristics, `samm-c:constraint` expects constraints. Other types are included the same way, depending on the predicate.
+
+Accepting the suggestion inserts `:OperatingTemperatureRange`. If another element also matches the typed text (for example `:OperatingTemperatureRangeWarning`), nothing is suggested until the typed text is unambiguous, for example after typing `:OperatingTemperatureRangeW`.
+
+A subclass counts as an instance of its parent class. Every subclass of the expected class is suggested, whether it is a direct or an indirect subclass. For example, `samm:characteristic` expects a `samm:Characteristic`, so each of the following types is suggested for it:
+
+* `samm-c:Enumeration`, a direct subclass of `samm:Characteristic`.
+* `samm-c:Quantifiable`, a direct subclass of `samm:Characteristic`.
+* `samm-c:Measurement`, an indirect subclass of `samm:Characteristic`, through `samm-c:Quantifiable`.
+* `samm-c:TimeSeries`, an indirect subclass of `samm:Characteristic`, through `samm-c:SortedSet` and `samm-c:Collection`.
+
+The cursor is after `:Op` in a `samm-c:constraint` predicate, and the ghost text completes `:OperatingTemperatureRange`, a `samm-c:RangeConstraint` defined in the document:
+
+++++
+<pre style="background: #f6f8fa; padding: 0.75em; border-radius: 6px;"><code>:Engine a samm:Aspect ;
+    samm:properties ( :coolantTemperature ) ;
+    samm:operations ( ) .
+
+:coolantTemperature a samm:Property ;
+    samm:characteristic :CoolantTemperature .
+
+:CoolantTemperature a samm-c:Measurement ;
+    samm:dataType xsd:int ;
+    samm-c:constraint :Op<span style="color: #24292e; font-weight: bold;">|</span><span style="color: #8a8a8a; font-style: italic;">eratingTemperatureRange</span> .
+
+:OperatingTemperatureRange a samm-c:RangeConstraint ;
+    samm-c:minValue "-20"^^xsd:int ;
+    samm-c:maxValue "90"^^xsd:int .</code></pre>
+++++
+
+For `samm:dataType`, the candidates are the XSD, `rdf:`, and `samm:` data types together with the entities and abstract entities defined in the document. A complete data type name such as `xsd:int` is not extended to a longer name such as `xsd:integer`.
+
+For `samm-c:constraint`, the candidates are the constraints defined in the document, and every subclass of `samm-c:Constraint` is suggested as well, such as `samm-c:RangeConstraint` or `samm-c:LengthConstraint`.
+
+=== When No Suggestion Is Shown
+
+Inline completion is suppressed in these cases:
+
+* The cursor is inside an existing name, for example between `Operating` and `TemperatureRange` in `:Operating|TemperatureRange`.
+* The typed text matches more than one candidate.
+* The statement being edited is not in a position where SAMM expects a predicate or an object.
+
+The subject of the statement being edited is never suggested as its own object.
+
+TIP: If no suggestion appears, keep typing. Inline completion only appears once the typed text matches exactly one candidate.
+
+NOTE: Like the completion list, inline completion only considers the current Turtle document. It does not scan other files in the workspace.
+
+NOTE: If GitHub Copilot is active in Visual Studio Code, it also provides its own inline completion suggestions. These suggestions may be irrelevant or inaccurate for Aspect Models. To show only the suggestions of the SAMM language server, disable the *Ghost Text Suggestions* and *Ghost Text Suggestion for Plain Text* options in the GitHub Copilot settings.
