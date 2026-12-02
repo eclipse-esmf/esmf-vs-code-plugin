@@ -389,15 +389,15 @@ When you type the start of a predicate, the suggestion contains the predicate to
 The suggestion appears as ghost text: faded text after the cursor that is not yet part of the document.
 
 ++++
-<pre style="background: #f6f8fa; padding: 0.75em; border-radius: 6px;"><code>:Engine a samm:Aspect ;
-    samm:properties ( :coolantTemperature ) ;
-    samm:operations ( ) .
+<pre style="background: #f6f8fa; padding: 0.75em; border-radius: 6px;"><code><span style="color: #990073;">:Engine</span> <span style="color: #0086B3;">a</span> <span style="color: #990073;">samm:Aspect</span> ;
+    <span style="color: #990073;">samm:properties</span> ( <span style="color: #990073;">:coolantTemperature</span> ) ;
+    <span style="color: #990073;">samm:operations</span> ( ) .
 
-:coolantTemperature a samm:Property ;
-    samm:chara<span style="color: #24292e; font-weight: bold;">|</span><span style="color: #8a8a8a; font-style: italic;">cteristic :CoolantTemperature</span> .
+<span style="color: #990073;">:coolantTemperature</span> <span style="color: #0086B3;">a</span> <span style="color: #990073;">samm:Property</span> ;
+    <span style="color: #990073;">samm:chara</span><span style="color: #24292e; font-weight: bold;">|</span><span style="color: #8a8a8a; font-style: italic;">cteristic :CoolantTemperature</span> .
 
-:CoolantTemperature a samm:Characteristic ;
-    samm:dataType xsd:int .</code></pre>
+<span style="color: #990073;">:CoolantTemperature</span> <span style="color: #0086B3;">a</span> <span style="color: #990073;">samm:Characteristic</span> ;
+    <span style="color: #990073;">samm:dataType</span> <span style="color: #990073;">xsd:int</span> .</code></pre>
 ++++
 
 Accepting the suggestion inserts `samm:characteristic :CoolantTemperature`.
@@ -425,20 +425,20 @@ A subclass counts as an instance of its parent class. Every subclass of the expe
 The cursor is after `:Op` in a `samm-c:constraint` predicate, and the ghost text completes `:OperatingTemperatureRange`, a `samm-c:RangeConstraint` defined in the document:
 
 ++++
-<pre style="background: #f6f8fa; padding: 0.75em; border-radius: 6px;"><code>:Engine a samm:Aspect ;
-    samm:properties ( :coolantTemperature ) ;
-    samm:operations ( ) .
+<pre style="background: #f6f8fa; padding: 0.75em; border-radius: 6px;"><code><span style="color: #990073;">:Engine</span> <span style="color: #0086B3;">a</span> <span style="color: #990073;">samm:Aspect</span> ;
+    <span style="color: #990073;">samm:properties</span> ( <span style="color: #990073;">:coolantTemperature</span> ) ;
+    <span style="color: #990073;">samm:operations</span> ( ) .
 
-:coolantTemperature a samm:Property ;
-    samm:characteristic :CoolantTemperature .
+<span style="color: #990073;">:coolantTemperature</span> <span style="color: #0086B3;">a</span> <span style="color: #990073;">samm:Property</span> ;
+    <span style="color: #990073;">samm:characteristic</span> <span style="color: #990073;">:CoolantTemperature</span> .
 
-:CoolantTemperature a samm-c:Measurement ;
-    samm:dataType xsd:int ;
-    samm-c:constraint :Op<span style="color: #24292e; font-weight: bold;">|</span><span style="color: #8a8a8a; font-style: italic;">eratingTemperatureRange</span> .
+<span style="color: #990073;">:CoolantTemperature</span> <span style="color: #0086B3;">a</span> <span style="color: #990073;">samm-c:Measurement</span> ;
+    <span style="color: #990073;">samm:dataType</span> <span style="color: #990073;">xsd:int</span> ;
+    <span style="color: #990073;">samm-c:constraint</span> <span style="color: #990073;">:Op</span><span style="color: #24292e; font-weight: bold;">|</span><span style="color: #8a8a8a; font-style: italic;">eratingTemperatureRange</span> .
 
-:OperatingTemperatureRange a samm-c:RangeConstraint ;
-    samm-c:minValue "-20"^^xsd:int ;
-    samm-c:maxValue "90"^^xsd:int .</code></pre>
+<span style="color: #990073;">:OperatingTemperatureRange</span> <span style="color: #0086B3;">a</span> <span style="color: #990073;">samm-c:RangeConstraint</span> ;
+    <span style="color: #990073;">samm-c:minValue</span> <span style="color: #DD1144;">"-20"</span><span style="color: #445588; font-weight: bold;">^^xsd:int</span> ;
+    <span style="color: #990073;">samm-c:maxValue</span> <span style="color: #DD1144;">"90"</span><span style="color: #445588; font-weight: bold;">^^xsd:int</span> .</code></pre>
 ++++
 
 For `samm:dataType`, the candidates are the XSD, `rdf:`, and `samm:` data types together with the entities and abstract entities defined in the document. A complete data type name such as `xsd:int` is not extended to a longer name such as `xsd:integer`.
