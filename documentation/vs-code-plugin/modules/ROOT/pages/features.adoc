@@ -6,6 +6,13 @@
 * Document outline for navigating the current file.
 * Automatic syntax validation while typing, with diagnostics in the editor and the *Problems* view.
 
+== Auto-Completion and Code Snippets
+
+Context-aware completion helps you write Aspect Models faster and with fewer syntax errors:
+code snippets scaffold SAMM elements and attributes, and value completion suggests data types, units, and other values.
+
+See xref:auto-completion.adoc[] for all trigger keywords, keyboard shortcuts, and suggestions.
+
 == Graphical View
 
 When editing a SAMM Aspect Model, you can right-click the document and select "Open Graphical View"
