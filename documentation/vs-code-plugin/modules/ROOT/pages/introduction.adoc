@@ -5,7 +5,7 @@ including xref:samm-specification:ROOT:index.adoc[SAMM Aspect Models,opts=nofoll
 xref:esmf-documentation:ROOT:index.adoc[Eclipse Semantic Modeling Framework (ESMF),opts=nofollow].
 
 For RDF/Turtle documents, it features syntax highlighting, document outline and automatic syntax validation.
-For SAMM Aspect Models, the extension additionally features *Go to Definition* for elements and semantic model validation.
+For SAMM Aspect Models, the extension additionally features *Go to Definition* & *Find References* for elements and semantic model validation.
 
 image::walkthrough_validation.png[width=100%]
 

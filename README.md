@@ -81,3 +81,5 @@ When each validation runs:
   - Opens a quick pick with the latest ten GitHub releases and a custom-path option.
 - `Semantic Models: Restart Language Server`
   - Restarts the language server process.
+- `Semantic Models: Rebuild Model Index`
+  - Clears the model index cache and re-indexes the workspace and the external model sources (e.g. configured GitHub repositories) used for navigation. Progress of this and of the periodic index updates is shown in the status bar.

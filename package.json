@@ -36,6 +36,11 @@
         "category": "Semantic Models"
       },
       {
+        "command": "semantic-models.rebuildModelIndex",
+        "title": "Rebuild Model Index",
+        "category": "Semantic Models"
+      },
+      {
         "command": "semantic-models.selectSammCliExecutable",
         "title": "Select SAMM CLI Executable",
         "category": "Semantic Models"
