@@ -45,6 +45,9 @@ jobs:
 
       - name: Set version in package.json
         run: |
+          release_branch_name=${RELEASE_VERSION%.*}.x
+          echo "release_branch_name=$release_branch_name" >> $GITHUB_ENV
+
           npm version --no-git-tag-version -- "${RELEASE_VERSION}"
           yq eval -i ".version = \"${RELEASE_VERSION}\"" documentation/vs-code-plugin/antora.yml
 
