@@ -34,6 +34,12 @@ If the release picker or download fails, try selecting a manually downloaded CLI
 If language features such as syntax highlighting are unavailable, it may be due to the language server not running.
 To start or restart it manually, open the Command Palette (View -> Command Palette) and run `Semantic Models: Restart Language Server`.
 
+[[weird-behavior-after-model-changes]]
+=== Unexpected behavior such as missing or stale model information
+
+If features such as code completion or navigation show unexpected results, the language server's model index may be out of sync with the files on disk.
+In this case, open the Command Palette (View -> Command Palette) and run `Semantic Models: Rebuild Model Index`.
+This clears the index cache and re-indexes all model files.
 
 == Accessing the VS Code extension logs (for troubleshooting/debugging)
 
