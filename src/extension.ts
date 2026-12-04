@@ -20,6 +20,7 @@ import {GitHubRepositoryValidator} from './githubRepositoryValidator';
 import {TurtleLanguageClient} from './languageClient';
 import {TurtleLanguageServer} from './languageServer';
 import {LanguageServicesSupervisor, TerminalAction} from './languageServicesSupervisor';
+import {ModelIndexController} from './modelIndex';
 import type {ExtensionLogger} from './outputChannel';
 import {SammCliDownloader} from './sammCliDownloader';
 import {TurtleExtensionSettings} from './settings';
@@ -32,6 +33,7 @@ const GITHUB_REPOSITORY_VALIDATION_DEBOUNCE_MS = 2000;
 
 let settings: TurtleExtensionSettings;
 let aspectValidationController: AspectValidationController;
+let modelIndexController: ModelIndexController;
 let graphicalViewController: GraphicalViewController;
 let sammCliDownloader: SammCliDownloader;
 let gitHubRepositoryValidator: GitHubRepositoryValidator;
@@ -52,6 +54,8 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     gitHubRepositoryValidator = new GitHubRepositoryValidator(outputChannel);
     aspectValidationController = new AspectValidationController(createUnavailableClient(), vscode.window, outputChannel);
     aspectValidationController.register(context);
+    modelIndexController = new ModelIndexController(createUnavailableClient(), vscode.window, outputChannel);
+    modelIndexController.register(context);
     graphicalViewController = new GraphicalViewController(
         undefined,
         new VscodeGraphicalViewPanelFactory(context.extensionUri),
@@ -166,6 +170,7 @@ function createLanguageServicesSupervisor(): LanguageServicesSupervisor {
         createClient: server => new TurtleLanguageClient(outputChannel, server, logOutputChannel.logLevel),
         setRequestClient: (client, generation) => {
             aspectValidationController.setClient(client, generation);
+            modelIndexController.setClient(client);
             graphicalViewController.setClient(
                 client instanceof TurtleLanguageClient ? new LspGraphicalViewClient(client) : undefined,
             );
