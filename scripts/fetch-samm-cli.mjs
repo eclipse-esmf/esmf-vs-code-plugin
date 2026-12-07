@@ -13,15 +13,18 @@
 
 // Resolves a SAMM CLI executable for the tests, in this order:
 //   1. SAMM_CLI_PATH environment variable (used as-is)
-//   2. latest eclipse-esmf/esmf-sdk release, cached in .samm-cli/<tag>/: the native executable for this OS and CPU
-//      (in native/), or the platform-independent JAR (requires Java) when no matching native build is published
-//   3. newest cached release when GitHub cannot be reached (offline development)
+//   2. the eclipse-esmf/esmf-sdk build selected by SAMM_CLI_CHANNEL, cached in .samm-cli/<tag>/: the native executable
+//      for this OS and CPU (in native/), or the platform-independent JAR (requires Java) when no matching native build
+//      is published
+//        release  (default) latest release, cached as .samm-cli/<release tag>/
+//        snapshot the rolling "snapshot" pre-release built from esmf-sdk main, cached as .samm-cli/snapshot-<asset id>/
+//   3. newest cached build of the same channel when GitHub cannot be reached (offline development)
 // Usage: node scripts/fetch-samm-cli.mjs   (prints the resolved executable path)
 // Set GITHUB_TOKEN to avoid GitHub API rate limits (e.g. in CI).
 
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {chmodSync, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync} from 'node:fs';
+import {chmodSync, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
@@ -31,10 +34,14 @@ import * as tar from 'tar';
 import {extensionRoot} from './webview-assets.mjs';
 
 const RELEASE_REPOSITORY = 'eclipse-esmf/esmf-sdk';
+const CHANNELS = ['release', 'snapshot'];
+const SNAPSHOT_TAG = 'snapshot';
 const cacheRoot = resolve(extensionRoot, '.samm-cli');
 const executableName = process.platform === 'win32' ? 'samm.exe' : 'samm';
-// Platform-independent build, e.g. samm-cli-2.16.2.jar (not the -javadoc/-sources/-tests JARs).
-const JAR_ASSET_PATTERN = /^samm-cli-\d+\.\d+\.\d+\.jar$/;
+// Platform-independent build, e.g. samm-cli-2.16.2.jar or samm-cli-DEV-SNAPSHOT.jar (not the -javadoc/-sources/-tests JARs).
+const JAR_ASSET_PATTERN = /^samm-cli-(\d+\.\d+\.\d+|DEV-SNAPSHOT)\.jar$/;
+const RELEASE_CACHE_PATTERN = /^v?\d+\.\d+\.\d+$/;
+const SNAPSHOT_CACHE_PREFIX = `${SNAPSHOT_TAG}-`;
 const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 
 /** @returns {Promise<{path: string, version: string, source: 'env' | 'download' | 'cache' | 'offline-cache'}>} */
@@ -47,43 +54,58 @@ export async function resolveSammCli(log = message => console.error(message)) {
         return {path: resolve(configuredPath), version: readVersion(configuredPath), source: 'env'};
     }
 
+    const channel = sammCliChannel();
     let release;
     try {
-        release = await fetchLatestRelease();
+        release = await fetchRelease(channel);
     } catch (error) {
-        const cached = newestCachedExecutable();
+        const cached = newestCachedExecutable(channel);
         if (!cached) {
-            throw new Error(`Cannot determine the latest SAMM CLI release and no cached copy exists: ${error.message}`);
+            throw new Error(`Cannot determine the latest SAMM CLI ${channel} and no cached copy exists: ${error.message}`);
         }
         log(`[samm-cli] GitHub not reachable (${error.message}); using cached ${cached.tag}.`);
         return {path: cached.path, version: readVersion(cached.path), source: 'offline-cache'};
     }
 
     const {asset, kind} = selectAsset(release);
-    const target = kind === 'native' ? cachedExecutablePath(release.tag_name) : join(cacheRoot, release.tag_name, asset.name);
+    // The snapshot pre-release keeps its tag but gets new assets on every esmf-sdk change, so the asset ID identifies the build.
+    const tag = channel === 'snapshot' ? `${SNAPSHOT_CACHE_PREFIX}${asset.id}` : release.tag_name;
+    const target = kind === 'native' ? cachedExecutablePath(tag) : join(cacheRoot, tag, asset.name);
     if (existsSync(target)) {
         return {path: target, version: readVersion(target), source: 'cache'};
     }
 
     if (kind === 'jar') {
-        log(`[samm-cli] No native ${release.tag_name} build for ${process.platform}/${process.arch}; using ${asset.name} (requires Java).`);
+        log(`[samm-cli] No native ${tag} build for ${process.platform}/${process.arch}; using ${asset.name} (requires Java).`);
     }
-    log(`[samm-cli] Downloading ${asset.name} (${release.tag_name})...`);
+    log(`[samm-cli] Downloading ${asset.name} (${tag})...`);
     if (kind === 'jar') {
-        mkdirSync(join(cacheRoot, release.tag_name), {recursive: true});
+        mkdirSync(join(cacheRoot, tag), {recursive: true});
         await downloadFile(asset, target, log);
-        return {path: target, version: readVersion(target), source: 'download'};
+    } else {
+        await downloadAndExtract(asset, join(cacheRoot, tag, 'native'), log);
     }
-    await downloadAndExtract(asset, join(cacheRoot, release.tag_name, 'native'), log);
+    if (channel === 'snapshot') {
+        removeOtherSnapshots(tag);
+    }
     return {path: target, version: readVersion(target), source: 'download'};
 }
 
-async function fetchLatestRelease() {
+function sammCliChannel() {
+    const channel = process.env.SAMM_CLI_CHANNEL || 'release';
+    if (!CHANNELS.includes(channel)) {
+        throw new Error(`SAMM_CLI_CHANNEL must be one of ${CHANNELS.join(', ')}, got "${channel}".`);
+    }
+    return channel;
+}
+
+async function fetchRelease(channel) {
     const headers = {'User-Agent': 'esmf-vs-code-plugin-tests', Accept: 'application/vnd.github+json'};
     if (process.env.GITHUB_TOKEN) {
         headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
     }
-    const response = await fetch(`https://api.github.com/repos/${RELEASE_REPOSITORY}/releases/latest`, {
+    const path = channel === 'snapshot' ? `tags/${SNAPSHOT_TAG}` : 'latest';
+    const response = await fetch(`https://api.github.com/repos/${RELEASE_REPOSITORY}/releases/${path}`, {
         headers,
         signal: AbortSignal.timeout(15_000),
     });
@@ -211,19 +233,35 @@ function cachedExecutablePath(tag) {
     return join(cacheRoot, tag, 'native', executableName);
 }
 
-function newestCachedExecutable() {
+function newestCachedExecutable(channel) {
     if (!existsSync(cacheRoot)) {
         return undefined;
     }
     const parse = tag => (/(\d+)\.(\d+)\.(\d+)/.exec(tag) ?? []).slice(1).map(Number);
-    const newest = readdirSync(cacheRoot)
+    const entries = readdirSync(cacheRoot)
+        .filter(tag => (channel === 'snapshot' ? tag.startsWith(SNAPSHOT_CACHE_PREFIX) : RELEASE_CACHE_PATTERN.test(tag)))
         .map(tag => ({tag, path: cachedPathForTag(tag)}))
-        .filter(entry => entry.path)
-        .sort((left, right) => {
-            const [a, b] = [parse(left.tag), parse(right.tag)];
-            return b[0] - a[0] || b[1] - a[1] || b[2] - a[2];
-        })[0];
-    return newest;
+        .filter(entry => entry.path);
+    if (channel === 'snapshot') {
+        return entries.sort((left, right) => statSync(right.path).mtimeMs - statSync(left.path).mtimeMs)[0];
+    }
+    return entries.sort((left, right) => {
+        const [a, b] = [parse(left.tag), parse(right.tag)];
+        return b[0] - a[0] || b[1] - a[1] || b[2] - a[2];
+    })[0];
+}
+
+// Each snapshot build is a few hundred MB, so only the newest one is kept.
+function removeOtherSnapshots(currentTag) {
+    for (const tag of readdirSync(cacheRoot)) {
+        if (tag.startsWith(SNAPSHOT_CACHE_PREFIX) && tag !== currentTag) {
+            try {
+                rmSync(join(cacheRoot, tag), {recursive: true, force: true});
+            } catch {
+                // Still in use by another run (e.g. locked on Windows); removed on a later download.
+            }
+        }
+    }
 }
 
 // Prefers the cached native executable of a release over its cached JAR.
@@ -240,8 +278,17 @@ function cachedPathForTag(tag) {
 function readVersion(executable) {
     const [command, args] = executable.endsWith('.jar') ? ['java', ['-jar', executable, '--version']] : [executable, ['--version']];
     const result = spawnSync(command, args, {encoding: 'utf8', timeout: 60_000});
-    const match = /Version:\s*(\d+\.\d+\.\d+)/i.exec(`${result.stdout ?? ''}${result.stderr ?? ''}`);
-    return match ? `v${match[1]}` : 'unknown';
+    const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
+    const version = /Version:\s*(\S+)/i.exec(output)?.[1];
+    if (!version) {
+        return 'unknown';
+    }
+    if (/^\d+\.\d+\.\d+$/.test(version)) {
+        return `v${version}`;
+    }
+    // Snapshot builds report "DEV-SNAPSHOT"; the commit tells which esmf-sdk build was tested.
+    const commit = /Git commit:\s*([0-9a-f]{7})/i.exec(output)?.[1];
+    return commit ? `${version} (${commit})` : version;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {

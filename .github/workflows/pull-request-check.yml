@@ -12,6 +12,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    env:
+      SAMM_CLI_CHANNEL: snapshot
 
     steps:
       - name: Checkout repository
@@ -35,14 +37,14 @@ jobs:
       - name: Build
         run: npm run build
 
-      # Restores the most recently saved CLI; the fetch step then reuses it or downloads a newer release.
+      # Restores the most recently saved CLI of the channel; the fetch step then reuses it or downloads a newer build.
       - name: Restore SAMM CLI cache
         id: samm-cli-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 #v6.1.0
         with:
           path: .samm-cli
-          key: samm-cli-${{ runner.os }}-${{ runner.arch }}-
-          restore-keys: samm-cli-${{ runner.os }}-${{ runner.arch }}-
+          key: samm-cli-${{ runner.os }}-${{ runner.arch }}-${{ env.SAMM_CLI_CHANNEL }}-
+          restore-keys: samm-cli-${{ runner.os }}-${{ runner.arch }}-${{ env.SAMM_CLI_CHANNEL }}-
 
       # The only step with the token, so the test processes (VS Code, extension host, SAMM CLI) never see it.
       - name: Fetch SAMM CLI
@@ -63,11 +65,11 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
 
       - name: Save SAMM CLI cache
-        if: steps.samm-cli-cache.outputs.cache-matched-key != format('samm-cli-{0}-{1}-{2}', runner.os, runner.arch, steps.samm-cli.outputs.tag)
+        if: steps.samm-cli-cache.outputs.cache-matched-key != format('samm-cli-{0}-{1}-{2}-{3}', runner.os, runner.arch, env.SAMM_CLI_CHANNEL, steps.samm-cli.outputs.tag)
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 #v6.1.0
         with:
           path: .samm-cli
-          key: samm-cli-${{ runner.os }}-${{ runner.arch }}-${{ steps.samm-cli.outputs.tag }}
+          key: samm-cli-${{ runner.os }}-${{ runner.arch }}-${{ env.SAMM_CLI_CHANNEL }}-${{ steps.samm-cli.outputs.tag }}
 
       - name: Test
         run: xvfb-run -a npm run test
