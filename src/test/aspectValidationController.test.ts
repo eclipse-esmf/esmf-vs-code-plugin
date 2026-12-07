@@ -187,10 +187,7 @@ suite('AspectValidationController (real SAMM CLI)', function () {
         assert.deepStrictEqual(failure.window.errorMessages, []);
     });
 
-    // Not runnable yet: SAMM CLI 2.16.2 fails with "Internal error" for untitled documents because
-    // ExternalModelFileCache.isCachedModelUri calls Path.of(uri), which throws FileSystemNotFoundException
-    // for the "untitled" scheme. Re-enable once esmf-sdk fixes it.
-    test.skip('validates an untitled document', async () => {
+    test('validates an untitled document', async () => {
         const harness = createRealCliHarness();
         const document = await vscode.workspace.openTextDocument({
             language: 'turtle',

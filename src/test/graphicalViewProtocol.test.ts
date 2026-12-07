@@ -29,7 +29,7 @@ const OWNER = 'urn:samm:example.graphical:1.0.0#Aspect';
 const PREDICATE = 'urn:samm:org.eclipse.esmf.samm:meta-model:2.2.0#description';
 
 suite('Graphical View render-result validation', () => {
-    test('accepts exact header, multilingual attribute, and wrapped locator sidecars', () => {
+    test('accepts navigation targets for headers, multilingual attributes, and multi-line text rows', () => {
         const ids = [
             'gv-header-aaaaaaaaaaaaaaaa',
             'gv-attribute-bbbbbbbbbbbbbbbb',
@@ -125,7 +125,7 @@ suite('Graphical View render-result validation (real SAMM CLI)', function () {
         await session?.dispose();
     });
 
-    test('accepts the real header, multilingual attribute, and wrapped locator sidecars', async () => {
+    test('accepts the real navigation targets for headers, multilingual attributes, and multi-line text rows', async () => {
         const vehicle = await openModel('Vehicle.ttl');
         const result = await renderWhenLoaded(session.client, vehicle, true);
 
@@ -159,9 +159,7 @@ suite('Graphical View render-result validation (real SAMM CLI)', function () {
         }
     });
 
-    // Skipped until esmf-sdk sends render warnings as strings: SAMM CLI 2.16.2 sends `[4]` instead of `["unresolvable"]`.
-    // Re-enable (change `test.skip` back to `test`) once a SAMM CLI release with the fix is available.
-    test.skip('accepts the real warning result for an unresolvable model', async () => {
+    test('accepts the real warning result for an unresolvable model', async () => {
         const broken = await openModel('Broken.ttl');
         await waitForDiagnostics(broken);
         const result = await session.client.sendRequest<GraphicalViewRenderResult>(GRAPHICAL_VIEW_RENDER_REQUEST, {

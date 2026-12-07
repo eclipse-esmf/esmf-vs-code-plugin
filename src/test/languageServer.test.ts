@@ -181,16 +181,10 @@ suite('TurtleLanguageServer lifecycle (real SAMM CLI)', function () {
         await Promise.all(servers.splice(0).map(server => server.stop()));
     });
 
-    test('starts a real CLI process', async () => {
-        const server = startable();
-        await server.start();
-
-        assert.ok(server.pid, 'expected a running server process');
-    });
-
     test('serves language server requests over stdio', async () => {
         const server = startable();
         await server.start();
+        assert.ok(server.pid, 'expected a running server process');
         const client = new TurtleLanguageClient(silentLogger, server, vscode.LogLevel.Off);
         clients.push(client);
         await client.connect();
