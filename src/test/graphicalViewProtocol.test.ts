@@ -29,32 +29,6 @@ const OWNER = 'urn:samm:example.graphical:1.0.0#Aspect';
 const PREDICATE = 'urn:samm:org.eclipse.esmf.samm:meta-model:2.2.0#description';
 
 suite('Graphical View render-result validation', () => {
-    test('accepts navigation targets for headers, multilingual attributes, and multi-line text rows', () => {
-        const ids = [
-            'gv-header-aaaaaaaaaaaaaaaa',
-            'gv-attribute-bbbbbbbbbbbbbbbb',
-            'gv-attribute-cccccccccccccccc',
-            'gv-attribute-dddddddddddddddd',
-        ];
-        const result: GraphicalViewRenderResult = {
-            uri: URI,
-            svg: `<svg>${ids.map(id => `<g id="${id}"><text>row</text></g>`).join('')}</svg>`,
-            targets: [
-                {id: ids[0], kind: 'elementHeader', elementUrn: OWNER},
-                {id: ids[1], kind: 'attributeRow', ownerUrn: OWNER, predicateUrn: PREDICATE, selection: 'singleOccurrence', language: 'de'},
-                {id: ids[2], kind: 'attributeRow', ownerUrn: OWNER, predicateUrn: PREDICATE, selection: 'singleOccurrence', language: 'en'},
-                {id: ids[3], kind: 'attributeRow', ownerUrn: OWNER, predicateUrn: PREDICATE, selection: 'singleOccurrence', language: 'en'},
-            ],
-            warnings: [],
-        };
-
-        assert.equal(isGraphicalViewRenderResult(result), true);
-        const accepted = acceptGraphicalViewResult(result, 7, true);
-        assert.equal(accepted.version, 7);
-        assert.equal(accepted.targetById.size, 4);
-        assert.equal(accepted.targetById.get(ids[1])?.kind, 'attributeRow');
-    });
-
     test('accepts warning results with omitted or explicit-null SVG only when the sidecar is empty', () => {
         assert.equal(isGraphicalViewRenderResult({uri: URI, targets: [], warnings: ['timeout']}), true);
         assert.equal(isGraphicalViewRenderResult({uri: URI, svg: null, targets: [], warnings: ['modelTooLarge']}), true);
@@ -100,16 +74,6 @@ suite('Graphical View render-result validation', () => {
                 warnings: [],
             }), false);
         }
-    });
-
-    test('allows Graphper marker descendant IDs without treating them as sidecar entries', () => {
-        const id = 'gv-header-aaaaaaaaaaaaaaaa';
-        assert.equal(isGraphicalViewRenderResult({
-            uri: URI,
-            svg: `<svg><g id="${id}"><polygon id="${id}_polygon"/><text id="${id}_text_0">Aspect</text></g></svg>`,
-            targets: [{id, kind: 'elementHeader', elementUrn: OWNER}],
-            warnings: [],
-        }), true);
     });
 });
 

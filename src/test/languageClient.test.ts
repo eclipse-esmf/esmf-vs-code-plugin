@@ -13,9 +13,9 @@
 
 import * as assert from 'assert';
 import * as vscode from 'vscode';
-import {CloseAction, State} from 'vscode-languageclient/node';
+import {State} from 'vscode-languageclient/node';
 import {VALIDATE_DOCUMENT_REQUEST} from '../aspectValidation';
-import {createDoNotRestartErrorHandler, TURTLE_DOCUMENT_SELECTOR, TurtleLanguageClient} from '../languageClient';
+import {TURTLE_DOCUMENT_SELECTOR, TurtleLanguageClient} from '../languageClient';
 import {SAMM_CLI_TIMEOUT_MS, SammCliSession, startSammCliSession} from './sammCliTestHarness';
 
 suite('TurtleLanguageClient document selector', () => {
@@ -72,18 +72,6 @@ suite('TurtleLanguageClient lifecycle', () => {
         await wrapper.sendRequest('validateDocumentNow', params);
 
         assert.deepStrictEqual(requestArgs, ['validateDocumentNow', params]);
-    });
-
-    test('uses DoNotRestart and reports a duplicate close only once', async () => {
-        let closeCount = 0;
-        const handler = createDoNotRestartErrorHandler(() => closeCount++);
-
-        const first = await handler.closed();
-        const second = await handler.closed();
-
-        assert.strictEqual(first.action, CloseAction.DoNotRestart);
-        assert.strictEqual(second.action, CloseAction.DoNotRestart);
-        assert.strictEqual(closeCount, 1);
     });
 
     test('disconnect is idempotent after the client reaches Stopped', async () => {

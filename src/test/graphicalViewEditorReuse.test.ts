@@ -11,137 +11,197 @@
  * SPDX-License-Identifier: MPL-2.0
  */
 
+// Navigates from a Graphical View rendered by the real SAMM CLI into real VS Code editors and tab groups.
+
 import * as assert from 'node:assert/strict';
+import {realpathSync} from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import * as vscode from 'vscode';
-import type {GraphicalViewRenderResult} from '../graphicalViewProtocol';
-import {createGraphicalViewHarnessWithWindow, FakeGraphicalViewClient, flushPromises} from './graphicalViewTestHarness';
+import type {GraphicalViewWindow} from '../graphicalView';
+import {LspGraphicalViewClient} from '../graphicalViewClient';
+import {
+    createGraphicalViewHarnessWithWindow,
+    GraphicalViewHarness,
+    RecordingGraphicalViewClient,
+    renderDeliveries,
+    waitFor,
+} from './graphicalViewTestHarness';
+import {modelUri, openModel, renderWhenLoaded, SAMM_CLI_TIMEOUT_MS, SammCliSession, startSammCliSession, TEST_NAMESPACE} from './sammCliTestHarness';
 
-const OWNER = 'urn:samm:example.graphical:1.0.0#Aspect';
-const TARGET_ID = 'gv-header-aaaaaaaaaaaaaaaa';
-const createdUris: vscode.Uri[] = [];
+const VEHICLE = modelUri('Vehicle.ttl');
+const POSITION = modelUri('Position.ttl');
 
-suite('Graphical View editor reuse', () => {
+type EditorReuseHarness = GraphicalViewHarness<RecordingGraphicalViewClient, RecordingWindow>;
+
+// Uses the real VS Code window but records warnings instead of showing notifications.
+class RecordingWindow implements GraphicalViewWindow {
+    readonly warnings: string[] = [];
+
+    get activeTextEditor() {
+        return vscode.window.activeTextEditor;
+    }
+
+    get tabGroups() {
+        return vscode.window.tabGroups;
+    }
+
+    showWarningMessage(message: string): Thenable<unknown> {
+        this.warnings.push(message);
+        return Promise.resolve(undefined);
+    }
+
+    showTextDocument(uri: vscode.Uri, options?: vscode.TextDocumentShowOptions): Thenable<vscode.TextEditor> {
+        return vscode.window.showTextDocument(uri, options);
+    }
+}
+
+suite('Graphical View editor reuse (real SAMM CLI)', function () {
+    this.timeout(SAMM_CLI_TIMEOUT_MS);
+    // realpath: on macOS the temporary directory is a symlink, which would not match the paths the server reports.
+    const scratchRoot = vscode.Uri.file(path.join(realpathSync(os.tmpdir()), `esmf-editor-reuse-${process.pid}`));
+    let session: SammCliSession;
+
+    suiteSetup(async () => {
+        session = await startSammCliSession();
+        await renderWhenLoaded(session.client, await openModel('Vehicle.ttl'), true);
+    });
+
+    suiteTeardown(async () => {
+        await session?.dispose();
+    });
+
     setup(async () => {
         await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     });
 
     teardown(async () => {
         await vscode.commands.executeCommand('workbench.action.closeAllEditors');
-        for (const uri of createdUris.splice(0)) {
-            try {
-                await vscode.workspace.fs.delete(uri);
-            } catch (_error) {
-                // The test owns these unique temporary files; a missing file is already clean.
-            }
-        }
+        await vscode.workspace.fs.delete(scratchRoot, {recursive: true, useTrash: false}).then(undefined, () => undefined);
     });
 
+    async function createScratchFile(name: string, contents = `${name}\n`): Promise<vscode.Uri> {
+        const uri = vscode.Uri.joinPath(scratchRoot, name);
+        await vscode.workspace.fs.writeFile(uri, Buffer.from(contents));
+        return uri;
+    }
+
+    async function openAcceptedGraphicalView(): Promise<EditorReuseHarness> {
+        const harness = createGraphicalViewHarnessWithWindow(
+            new RecordingWindow(),
+            new RecordingGraphicalViewClient(new LspGraphicalViewClient(session.client)),
+        );
+        const source = vscode.window.activeTextEditor!.document.uri;
+        harness.workspace.available.add(source.toString());
+        await harness.commands.execute('semantic-models.openGraphicalView');
+        await waitFor(() => renderDeliveries(harness.panels.panels[0]).length === 1, 'the rendered diagram');
+        return harness;
+    }
+
+    async function clickHeader(harness: EditorReuseHarness, localName: string): Promise<void> {
+        const {targets} = await harness.client.renders[0].result;
+        const target = targets.find(candidate => candidate.kind === 'elementHeader' && candidate.elementUrn === `${TEST_NAMESPACE}${localName}`);
+        assert.ok(target, `no header target for ${localName}`);
+        const {version} = renderDeliveries(harness.panels.panels[0])[0];
+        harness.panels.panels[0].emitMessage({type: 'navigate', version, targetId: target.id});
+    }
+
     test('reuses the original visible source tab and does not create a second instance', async () => {
-        const source = await createTurtleFile('visible-source', 'line 0\nline 1 target\n');
-        const distracting = await createTurtleFile('visible-distracting', 'other\n');
-        await vscode.window.showTextDocument(source, {viewColumn: vscode.ViewColumn.One, preview: false});
-        const harness = await createAcceptedHarness(source);
+        const distracting = await createScratchFile('visible-distracting.txt');
+        await vscode.window.showTextDocument(VEHICLE, {viewColumn: vscode.ViewColumn.One, preview: false});
+        const harness = await openAcceptedGraphicalView();
         await vscode.window.showTextDocument(distracting, {viewColumn: vscode.ViewColumn.Two, preview: false});
 
-        clickTarget(harness, source, 1, 7, 1, 13);
-        await waitForNavigation(source, new vscode.Selection(1, 7, 1, 13), vscode.ViewColumn.One);
+        await clickHeader(harness, 'Vehicle');
+        await waitForNavigation(VEHICLE, 'Vehicle', vscode.ViewColumn.One);
 
-        assert.equal(textTabs(source).length, 1);
-        assert.equal(activeTextTabGroup(source)?.viewColumn, vscode.ViewColumn.One);
+        assert.equal(textTabs(VEHICLE).length, 1);
+        assert.equal(activeTextTabGroup(VEHICLE)?.viewColumn, vscode.ViewColumn.One);
         harness.controller.dispose();
     });
 
     test('finds and reuses a source tab hidden behind another tab in its group', async () => {
-        const source = await createTurtleFile('hidden-source', 'line 0\nline 1 target\n');
-        const cover = await createTurtleFile('hidden-cover', 'cover\n');
-        const distracting = await createTurtleFile('hidden-distracting', 'other\n');
-        await vscode.window.showTextDocument(source, {viewColumn: vscode.ViewColumn.One, preview: false});
-        const harness = await createAcceptedHarness(source);
+        const cover = await createScratchFile('hidden-cover.txt');
+        const distracting = await createScratchFile('hidden-distracting.txt');
+        await vscode.window.showTextDocument(VEHICLE, {viewColumn: vscode.ViewColumn.One, preview: false});
+        const harness = await openAcceptedGraphicalView();
         await vscode.window.showTextDocument(cover, {viewColumn: vscode.ViewColumn.One, preview: false});
         await vscode.window.showTextDocument(distracting, {viewColumn: vscode.ViewColumn.Two, preview: false});
-        assert.equal(textTabs(source)[0]?.isActive, false);
+        assert.equal(textTabs(VEHICLE)[0]?.isActive, false);
 
-        clickTarget(harness, source, 1, 7, 1, 13);
-        await waitForNavigation(source, new vscode.Selection(1, 7, 1, 13), vscode.ViewColumn.One);
+        await clickHeader(harness, 'Vehicle');
+        await waitForNavigation(VEHICLE, 'Vehicle', vscode.ViewColumn.One);
 
-        assert.equal(textTabs(source).length, 1);
-        assert.equal(activeTextTabGroup(source)?.viewColumn, vscode.ViewColumn.One);
+        assert.equal(textTabs(VEHICLE).length, 1);
+        assert.equal(activeTextTabGroup(VEHICLE)?.viewColumn, vscode.ViewColumn.One);
         harness.controller.dispose();
     });
 
-    test('opens an unopened target once through the existing fallback placement', async () => {
-        const source = await createTurtleFile('fallback-source', 'source\n');
-        const target = await createTurtleFile('fallback-target', 'line 0\nline 1 target\n');
-        const distracting = await createTurtleFile('fallback-distracting', 'other\n');
-        await vscode.window.showTextDocument(source, {viewColumn: vscode.ViewColumn.One, preview: false});
-        const harness = await createAcceptedHarness(source);
+    test('opens a definition in another, unopened file once through the existing fallback placement', async () => {
+        const distracting = await createScratchFile('fallback-distracting.txt');
+        await vscode.window.showTextDocument(VEHICLE, {viewColumn: vscode.ViewColumn.One, preview: false});
+        const harness = await openAcceptedGraphicalView();
         await vscode.window.showTextDocument(distracting, {viewColumn: vscode.ViewColumn.Two, preview: false});
-        assert.equal(textTabs(target).length, 0);
+        assert.equal(textTabs(POSITION).length, 0);
 
-        clickTarget(harness, target, 1, 7, 1, 13);
-        await waitForNavigation(target, new vscode.Selection(1, 7, 1, 13), vscode.ViewColumn.Two);
+        await clickHeader(harness, 'Position');
+        await waitForNavigation(POSITION, 'Position', vscode.ViewColumn.Two);
 
-        assert.equal(textTabs(target).length, 1);
-        assert.equal(activeTextTabGroup(target)?.viewColumn, vscode.ViewColumn.Two);
+        assert.equal(textTabs(POSITION).length, 1);
+        assert.equal(activeTextTabGroup(POSITION)?.viewColumn, vscode.ViewColumn.Two);
         harness.controller.dispose();
     });
 
-    test('retained target resolving to notFound does not open or focus another tab', async () => {
-        const source = await createTurtleFile('not-found-source', 'source\n');
-        const distracting = await createTurtleFile('not-found-distracting', 'other\n');
-        await vscode.window.showTextDocument(source, {viewColumn: vscode.ViewColumn.One, preview: false});
-        const harness = await createAcceptedHarness(source);
+    test('a retained target that no longer exists does not open or focus another tab', async () => {
+        // A copy in the same namespace layout, so the model can be edited without touching the shared test models.
+        const source = vscode.Uri.joinPath(scratchRoot, 'org.eclipse.esmf.test', '1.0.0', 'Movement.ttl');
+        await vscode.workspace.fs.copy(modelUri('Movement.ttl'), source, {overwrite: true});
+        const distracting = await createScratchFile('not-found-distracting.txt');
+        const editor = await vscode.window.showTextDocument(source, {viewColumn: vscode.ViewColumn.One, preview: false});
+        await renderWhenLoaded(session.client, source, true);
+        const harness = await openAcceptedGraphicalView();
         await vscode.window.showTextDocument(distracting, {viewColumn: vscode.ViewColumn.Two, preview: false});
-        const activeBefore = vscode.window.activeTextEditor?.document.uri.toString();
-        harness.client.resolveResult = {location: null, warning: 'notFound'};
 
-        harness.panels.panels[0].emitMessage({type: 'navigate', version: 1, targetId: TARGET_ID});
-        await flushPromises();
+        await renameElement(editor.document, ':Speed', ':Velocity');
+        await waitForElementRemoved(source, `${TEST_NAMESPACE}Speed`);
+        const selectionBeforeClick = editor.selection;
+        await clickHeader(harness, 'Speed');
+        await waitFor(() => harness.window.warnings.length === 1, 'the navigation warning');
 
-        assert.equal(vscode.window.activeTextEditor?.document.uri.toString(), activeBefore);
+        assert.deepEqual(harness.window.warnings, ['The graphical target no longer exists in the current model.']);
+        assert.equal(vscode.window.tabGroups.activeTabGroup.viewColumn, vscode.ViewColumn.Two);
         assert.equal(textTabs(source).length, 1);
+        assert.ok(editor.selection.isEqual(selectionBeforeClick));
         harness.controller.dispose();
     });
+
+    async function renameElement(document: vscode.TextDocument, from: string, to: string): Promise<void> {
+        const edit = new vscode.WorkspaceEdit();
+        const fullRange = new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length));
+        edit.replace(document.uri, fullRange, document.getText().split(from).join(to));
+        assert.ok(await vscode.workspace.applyEdit(edit));
+        assert.ok(await document.save());
+    }
+
+    // The server applies the edit asynchronously; resolve directly until it no longer knows the element.
+    async function waitForElementRemoved(source: vscode.Uri, elementUrn: string): Promise<void> {
+        const client = new LspGraphicalViewClient(session.client);
+        const cancellation = new vscode.CancellationTokenSource();
+        try {
+            const deadline = Date.now() + 30_000;
+            for (;;) {
+                const result = await client.resolveElement({sourceUri: source.toString(), elementUrn}, cancellation.token);
+                if (result.warning === 'notFound') {
+                    return;
+                }
+                assert.ok(Date.now() < deadline, `${elementUrn} still resolves: ${JSON.stringify(result)}`);
+                await new Promise(resolve => setTimeout(resolve, 200));
+            }
+        } finally {
+            cancellation.dispose();
+        }
+    }
 });
-
-async function createAcceptedHarness(source: vscode.Uri) {
-    const client = new FakeGraphicalViewClient();
-    const harness = createGraphicalViewHarnessWithWindow(vscode.window, client);
-    harness.workspace.available.add(source.toString());
-    await harness.commands.execute('semantic-models.openGraphicalView');
-    client.requests[0].deferred.resolve(renderResult(source));
-    await flushPromises();
-    return harness;
-}
-
-function clickTarget(
-    harness: ReturnType<typeof createGraphicalViewHarnessWithWindow<typeof vscode.window>>,
-    target: vscode.Uri,
-    startLine: number,
-    startCharacter: number,
-    endLine: number,
-    endCharacter: number,
-): void {
-    harness.client.resolveResult = {
-        location: {
-            uri: target.toString(),
-            range: {
-                start: {line: startLine, character: startCharacter},
-                end: {line: endLine, character: endCharacter},
-            },
-        },
-    };
-    harness.panels.panels[0].emitMessage({type: 'navigate', version: 1, targetId: TARGET_ID});
-}
-
-function renderResult(source: vscode.Uri): GraphicalViewRenderResult {
-    return {
-        uri: source.toString(),
-        svg: `<svg><g id="${TARGET_ID}"/></svg>`,
-        targets: [{id: TARGET_ID, kind: 'elementHeader', elementUrn: OWNER}],
-        warnings: [],
-    };
-}
 
 function textTabs(uri: vscode.Uri): vscode.Tab[] {
     return vscode.window.tabGroups.all
@@ -155,30 +215,17 @@ function activeTextTabGroup(uri: vscode.Uri): vscode.TabGroup | undefined {
     );
 }
 
-async function createTurtleFile(name: string, contents: string): Promise<vscode.Uri> {
-    const uri = vscode.Uri.file(`/tmp/esmf-task7-${process.pid}-${name}.ttl`);
-    createdUris.push(uri);
-    await vscode.workspace.fs.writeFile(uri, Buffer.from(contents));
-    return uri;
-}
-
-async function waitFor(predicate: () => boolean): Promise<void> {
-    const deadline = Date.now() + 5_000;
-    while (!predicate()) {
-        if (Date.now() >= deadline) {
-            assert.fail('Timed out waiting for the VS Code editor state.');
-        }
-        await new Promise(resolve => setTimeout(resolve, 10));
-    }
-}
-
 // activeTextEditor follows keyboard focus, which does not move while the test window is in the background,
 // so navigation is observed through the active tab group and the selection of the editor visible in it.
-async function waitForNavigation(uri: vscode.Uri, selection: vscode.Selection, viewColumn: vscode.ViewColumn): Promise<void> {
+async function waitForNavigation(uri: vscode.Uri, selectedText: string, viewColumn: vscode.ViewColumn): Promise<void> {
     await waitFor(() => {
         const editor = vscode.window.visibleTextEditors.find(
             candidate => candidate.viewColumn === viewColumn && candidate.document.uri.toString() === uri.toString(),
         );
-        return vscode.window.tabGroups.activeTabGroup.viewColumn === viewColumn && editor?.selection.isEqual(selection) === true;
-    });
+        return (
+            vscode.window.tabGroups.activeTabGroup.viewColumn === viewColumn
+            && editor !== undefined
+            && editor.document.getText(editor.selection) === selectedText
+        );
+    }, `navigation to ${selectedText} in ${uri.fsPath}`);
 }

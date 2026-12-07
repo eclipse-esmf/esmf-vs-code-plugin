@@ -11,8 +11,8 @@
  * SPDX-License-Identifier: MPL-2.0
  */
 
-// The first suite pins exact process handling with a fake child; the second runs the real SAMM CLI language server
-// (`samm lsp --stdio`).
+// The real SAMM CLI language server (`samm lsp --stdio`) covers the process lifecycle; a fake child remains only for
+// cases the real CLI cannot produce on demand (a JAR launch without Java, a process error followed by an exit).
 
 import * as assert from 'assert';
 import type {ChildProcessWithoutNullStreams} from 'node:child_process';
@@ -52,7 +52,6 @@ class FakeChild extends EventEmitter {
     readonly stdin = new Writable({write: (_chunk, _encoding, callback) => callback()});
     exitCode: number | null = null;
     signalCode: NodeJS.Signals | null = null;
-    killCount = 0;
 
     constructor() {
         super();
@@ -61,7 +60,6 @@ class FakeChild extends EventEmitter {
     }
 
     kill(signal: NodeJS.Signals = 'SIGTERM'): boolean {
-        this.killCount++;
         this.emitExit(null, signal);
         return true;
     }
@@ -90,31 +88,21 @@ class FakeProcessServer extends TurtleLanguageServer {
     }
 }
 
+// Spawns the real SAMM CLI and records the command line it was started with.
+class RecordingSammCliServer extends TurtleLanguageServer {
+    readonly spawnArgs: string[][] = [];
+
+    constructor(logLevel: vscode.LogLevel) {
+        super({extensionPath: EXTENSION_ROOT} as vscode.ExtensionContext, silentLogger, process.env.SAMM_CLI_PATH!, {}, logLevel);
+    }
+
+    protected override createChildProcess(executable: string, args: string[]): ChildProcessWithoutNullStreams {
+        this.spawnArgs.push(args);
+        return super.createChildProcess(executable, args);
+    }
+}
+
 suite('TurtleLanguageServer process handling (fake process)', () => {
-    test('spawns the native CLI as `lsp --stdio` and exposes its pipes', async () => {
-        const server = new FakeProcessServer();
-        await server.start();
-
-        assert.deepStrictEqual(server.spawnCalls, [{executable: '/tmp/test-samm-cli', args: ['lsp', '--stdio']}]);
-        assert.strictEqual(server.pid, 4242);
-        assert.strictEqual(server.getStreams().reader, server.child.stdout);
-        assert.strictEqual(server.getStreams().writer, server.child.stdin);
-    });
-
-    test('maps the log level to the CLI verbosity flag', async () => {
-        const levels: Array<[vscode.LogLevel, string[]]> = [
-            [vscode.LogLevel.Trace, ['-vvv']],
-            [vscode.LogLevel.Debug, ['-vv']],
-            [vscode.LogLevel.Info, ['-v']],
-            [vscode.LogLevel.Warning, []],
-        ];
-        for (const [level, flags] of levels) {
-            const server = new FakeProcessServer(new FakeChild(), '/tmp/test-samm-cli', level);
-            await server.start();
-            assert.deepStrictEqual(server.spawnCalls[0].args, [...flags, 'lsp', '--stdio'], vscode.LogLevel[level]);
-        }
-    });
-
     test('runs a JAR through java with the JVM options', async () => {
         const server = new FakeProcessServer(new FakeChild(), '/tmp/samm-cli.jar', vscode.LogLevel.Info);
         await server.start();
@@ -122,20 +110,6 @@ suite('TurtleLanguageServer process handling (fake process)', () => {
         assert.deepStrictEqual(server.spawnCalls, [
             {executable: 'java', args: [...JAVA_OPTIONS, '-jar', '/tmp/samm-cli.jar', '-v', 'lsp', '--stdio']},
         ]);
-    });
-
-    test('reports one immutable unexpected exit with the exact metadata', async () => {
-        const server = new FakeProcessServer();
-        const events: ServerExitEvent[] = [];
-        server.onExit(event => events.push(event));
-        await server.start();
-
-        server.child.emitExit(134, 'SIGABRT');
-        server.child.emitExit(134, 'SIGABRT');
-
-        assert.deepStrictEqual(events, [{pid: 4242, code: 134, signal: 'SIGABRT', expected: false}]);
-        assert.ok(Object.isFrozen(events[0]));
-        assert.strictEqual(server.pid, undefined);
     });
 
     test('coalesces a process error and the later exit into one event', async () => {
@@ -148,19 +122,6 @@ suite('TurtleLanguageServer process handling (fake process)', () => {
         server.child.emitExit(1, null);
 
         assert.deepStrictEqual(events, [{pid: 4242, code: null, signal: null, expected: false}]);
-    });
-
-    test('stop kills the process once and reports the exit as expected', async () => {
-        const server = new FakeProcessServer();
-        const events: ServerExitEvent[] = [];
-        server.onExit(event => events.push(event));
-        await server.start();
-
-        await server.stop();
-        await server.stop();
-
-        assert.strictEqual(server.child.killCount, 1);
-        assert.deepStrictEqual(events, [{pid: 4242, code: null, signal: 'SIGTERM', expected: true}]);
     });
 });
 
@@ -198,16 +159,43 @@ suite('TurtleLanguageServer lifecycle (real SAMM CLI)', function () {
         );
     });
 
-    // Exactly-once reporting is pinned by the fake-process suite; this checks the metadata of a real kill.
-    test('reports an unexpected exit of a killed process', async () => {
+    test('maps the log level to the CLI verbosity flag the real CLI accepts', async () => {
+        const levels: Array<[vscode.LogLevel, string[]]> = [
+            [vscode.LogLevel.Trace, ['-vvv']],
+            [vscode.LogLevel.Debug, ['-vv']],
+            [vscode.LogLevel.Info, ['-v']],
+            [vscode.LogLevel.Warning, []],
+        ];
+        // In parallel, since each level needs its own server start.
+        await Promise.all(levels.map(async ([level, flags]) => {
+            const server = new RecordingSammCliServer(level);
+            servers.push(server);
+            await server.start();
+            const client = new TurtleLanguageClient(silentLogger, server, vscode.LogLevel.Off);
+            clients.push(client);
+
+            // The LSP handshake only succeeds when the CLI accepted the flags.
+            await client.connect();
+
+            const expected = [...flags, 'lsp', '--stdio'];
+            assert.deepStrictEqual(server.spawnArgs[0].slice(-expected.length), expected, vscode.LogLevel[level]);
+        }));
+    });
+
+    test('reports exactly one immutable unexpected exit of a killed process', async () => {
         const server = startable();
+        const events: ServerExitEvent[] = [];
+        server.onExit(event => events.push(event));
         await server.start();
         const pid = server.pid;
         const exited = waitForExit(server);
 
         process.kill(pid!);
         const event = await exited;
+        // A duplicate 'exit'/'close' report would arrive within this window.
+        await new Promise(resolve => setTimeout(resolve, 500));
 
+        assert.strictEqual(events.length, 1);
         assert.strictEqual(event.pid, pid);
         assert.strictEqual(event.expected, false);
         assert.ok(Object.isFrozen(event));

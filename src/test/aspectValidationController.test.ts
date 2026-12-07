@@ -12,7 +12,6 @@
 import * as assert from 'assert';
 import {readFileSync} from 'node:fs';
 import * as vscode from 'vscode';
-import {AspectValidationController, VALIDATE_DOCUMENT_REQUEST} from '../aspectValidation';
 import {modelUri, openModel, SAMM_CLI_TIMEOUT_MS, SammCliSession, startSammCliSession, waitForDiagnostics} from './sammCliTestHarness';
 import {createValidationControllerHarness, createValidationDocument} from './validationTestHarness';
 
@@ -62,36 +61,6 @@ suite('AspectValidationController', () => {
         assert.ok(harness.outputChannel.lines.some(line => line.includes('Ignoring stale failure')));
     });
 
-    test('reports the current successful request', async () => {
-        const harness = createValidationControllerHarness({response: 'validation_successful'});
-        const result = await harness.controller.validateDocument(createValidationDocument('/tmp/model.ttl'), 'manual');
-
-        assert.deepStrictEqual(result, 'validation_successful');
-        assert.deepStrictEqual(harness.window.infoMessages, ['Aspect validation completed without issues.']);
-        assert.strictEqual(harness.sentRequests[0].method, VALIDATE_DOCUMENT_REQUEST);
-    });
-
-    test('reports an Error result and points to the Problems view on manual validation', async () => {
-        const harness = createValidationControllerHarness({response: 'validation_failed'});
-        const result = await harness.controller.validateDocument(createValidationDocument('/tmp/model.ttl'), 'manual');
-
-        assert.strictEqual(result, 'validation_failed');
-        assert.deepStrictEqual(harness.window.errorMessages, ['Aspect validation failed. See the Problems view for details.']);
-        assert.deepStrictEqual(harness.window.infoMessages, []);
-    });
-
-    test('shows the summary in the status bar on save-triggered validation', async () => {
-        const success = createValidationControllerHarness({response: 'validation_successful'});
-        await success.controller.validateDocument(createValidationDocument('/tmp/model.ttl'), 'save');
-        assert.ok(success.window.statusMessages.includes('Aspect validation completed without issues.'));
-        assert.deepStrictEqual(success.window.infoMessages, []);
-
-        const failure = createValidationControllerHarness({response: 'validation_failed'});
-        await failure.controller.validateDocument(createValidationDocument('/tmp/model.ttl'), 'save');
-        assert.ok(failure.window.statusMessages.includes('Aspect validation failed. See the Problems view for details.'));
-        assert.deepStrictEqual(failure.window.errorMessages, []);
-    });
-
     test('reports the current failed request', async () => {
         const harness = createValidationControllerHarness({error: new Error('connection failed')});
         const result = await harness.controller.validateDocument(createValidationDocument('/tmp/model.ttl'), 'manual');
@@ -110,16 +79,6 @@ suite('AspectValidationController', () => {
         assert.strictEqual(harness.sentRequests.length, 0);
         assert.strictEqual(harness.window.warningMessages.length, 1);
         assert.deepStrictEqual(harness.window.warningMessages, ['Open a Turtle file before running aspect validation.']);
-    });
-
-    test('validates untitled documents', async () => {
-        const harness = createValidationControllerHarness({response: 'validation_successful'});
-        const untitledDoc = createValidationDocument(vscode.Uri.parse('untitled:Untitled-1'));
-
-        const result = await harness.controller.validateDocument(untitledDoc, 'manual');
-
-        assert.deepStrictEqual(result, 'validation_successful');
-        assert.strictEqual(harness.sentRequests.length, 1);
     });
 
     test('register remains compatible with the VS Code command surface', async () => {

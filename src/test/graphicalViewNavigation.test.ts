@@ -22,6 +22,7 @@ import {
     createGraphicalViewHarness,
     flushPromises,
     openGraphicalView,
+    RecordingGraphicalViewClient,
 } from './graphicalViewTestHarness';
 import {modelUri, openModel, renderWhenLoaded, SAMM_CLI_TIMEOUT_MS, SammCliSession, startSammCliSession, TEST_NAMESPACE} from './sammCliTestHarness';
 
@@ -30,46 +31,6 @@ const PREDICATE = 'urn:samm:org.eclipse.esmf.samm:meta-model:2.2.0#description';
 const PREFERRED_NAME = 'urn:samm:org.eclipse.esmf.samm:meta-model:2.2.0#preferredName';
 
 suite('Graphical View source navigation', () => {
-    test('dispatches trusted element and language-qualified attribute locators to distinct LSP methods', async () => {
-        const harness = createGraphicalViewHarness();
-        const cancellation = new vscode.CancellationTokenSource();
-        harness.client.resolveResult = {location: null, warning: 'notFound'};
-
-        await resolveGraphicalViewNavigation(
-            harness.client,
-            'file:///tmp/source.ttl',
-            {id: 'gv-header-aaaaaaaaaaaaaaaa', kind: 'elementHeader', elementUrn: OWNER},
-            cancellation.token,
-        );
-        await resolveGraphicalViewNavigation(
-            harness.client,
-            'file:///tmp/source.ttl',
-            {
-                id: 'gv-attribute-bbbbbbbbbbbbbbbb',
-                kind: 'attributeRow',
-                ownerUrn: OWNER,
-                predicateUrn: PREDICATE,
-                selection: 'singleOccurrence',
-                language: 'de',
-            },
-            cancellation.token,
-        );
-
-        assert.deepEqual(harness.client.resolveRequests[0].params, {
-            sourceUri: 'file:///tmp/source.ttl',
-            elementUrn: OWNER,
-        });
-        assert.deepEqual(harness.client.attributeResolveRequests[0].params, {
-            sourceUri: 'file:///tmp/source.ttl',
-            ownerUrn: OWNER,
-            predicateUrn: PREDICATE,
-            selection: 'singleOccurrence',
-            language: 'de',
-        });
-        cancellation.dispose();
-        harness.controller.dispose();
-    });
-
     test('validates local file locations and rejects invalid ranges, remote URIs, and ambiguous result shapes', () => {
         const valid = validateGraphicalViewResolveResult({
             location: {
@@ -202,67 +163,6 @@ suite('Graphical View source navigation', () => {
         harness.controller.dispose();
     });
 
-    test('resolver warnings do not inspect tabs or open an editor', async () => {
-        const harness = createGraphicalViewHarness();
-        const document = createGraphicalViewDocument('/tmp/not-found-before-tabs.ttl');
-        harness.workspace.available.add(document.uri.toString());
-        await openGraphicalView(harness, document);
-        const id = successfulHeaderId();
-        harness.client.requests[0].deferred.resolve(headerResult(document, id));
-        await flushPromises();
-        harness.client.resolveResult = {location: null, warning: 'notFound'};
-
-        harness.panels.panels[0].emitMessage({type: 'navigate', version: 1, targetId: id});
-        await flushPromises();
-
-        assert.deepEqual(harness.window.warnings, ['The graphical target no longer exists in the current model.']);
-        assert.deepEqual(harness.window.openedEditors, []);
-        harness.controller.dispose();
-    });
-
-    test('opens current multilingual and wrapped attribute targets using only the accepted sidecar', async () => {
-        const harness = createGraphicalViewHarness();
-        const document = createGraphicalViewDocument('/tmp/navigation.ttl');
-        harness.workspace.available.add(document.uri.toString());
-        await openGraphicalView(harness, document);
-        const ids = [
-            'gv-attribute-aaaaaaaaaaaaaaaa',
-            'gv-attribute-bbbbbbbbbbbbbbbb',
-            'gv-attribute-cccccccccccccccc',
-        ];
-        const result: GraphicalViewRenderResult = {
-            uri: document.uri.toString(),
-            svg: `<svg>${ids.map(id => `<g id="${id}"><text>row</text></g>`).join('')}</svg>`,
-            targets: [
-                {id: ids[0], kind: 'attributeRow', ownerUrn: OWNER, predicateUrn: PREDICATE, selection: 'singleOccurrence', language: 'de'},
-                {id: ids[1], kind: 'attributeRow', ownerUrn: OWNER, predicateUrn: PREDICATE, selection: 'singleOccurrence', language: 'en'},
-                {id: ids[2], kind: 'attributeRow', ownerUrn: OWNER, predicateUrn: PREDICATE, selection: 'predicateStart'},
-            ],
-            warnings: [],
-        };
-        harness.client.requests[0].deferred.resolve(result);
-        await flushPromises();
-        harness.client.resolveResult = {
-            location: {uri: document.uri.toString(), range: positions(8, 3, 8, 11)},
-        };
-
-        for (const id of ids) {
-            harness.panels.panels[0].emitMessage({type: 'navigate', version: 1, targetId: id});
-            await flushPromises();
-            await flushPromises();
-        }
-
-        assert.deepEqual(harness.client.attributeResolveRequests.map(request => request.params.language), ['de', 'en', undefined]);
-        assert.deepEqual(harness.client.attributeResolveRequests.map(request => request.params.selection), [
-            'singleOccurrence',
-            'singleOccurrence',
-            'predicateStart',
-        ]);
-        assert.equal(harness.window.openedEditors.length, 3);
-        assert.ok(harness.window.openedEditors.every(opened => opened.editor.selection.isEqual(new vscode.Selection(8, 3, 8, 11))));
-        harness.controller.dispose();
-    });
-
     test('rejects stale, fake, malformed, extra-field, warning, non-file, and editor-open paths', async () => {
         const harness = createGraphicalViewHarness();
         const document = createGraphicalViewDocument('/tmp/rejected.ttl');
@@ -349,6 +249,27 @@ suite('Graphical View source navigation (real SAMM CLI)', function () {
                 && target.language === language,
         );
     }
+
+    test('dispatches element and language-qualified attribute targets to distinct LSP methods', async () => {
+        const recording = new RecordingGraphicalViewClient(client);
+        const [german] = attributeRows(PREFERRED_NAME, 'de');
+
+        const element = await resolveGraphicalViewNavigation(recording, vehicle.toString(), header('Vehicle'), cancellation.token);
+        const attribute = await resolveGraphicalViewNavigation(recording, vehicle.toString(), german, cancellation.token);
+
+        assert.deepEqual(recording.resolveRequests, [{sourceUri: vehicle.toString(), elementUrn: `${TEST_NAMESPACE}Vehicle`}]);
+        assert.deepEqual(recording.attributeResolveRequests, [
+            {
+                sourceUri: vehicle.toString(),
+                ownerUrn: `${TEST_NAMESPACE}Vehicle`,
+                predicateUrn: PREFERRED_NAME,
+                selection: german.selection,
+                language: 'de',
+            },
+        ]);
+        assert.equal(element.kind, 'location');
+        assert.equal(attribute.kind, 'location');
+    });
 
     test('navigates element headers to their definition, including one in another file', async () => {
         const local = await navigate(header('Vehicle'));

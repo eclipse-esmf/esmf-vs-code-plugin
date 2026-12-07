@@ -32,7 +32,7 @@ type RecordedRequest = {
     params: unknown;
 };
 
-type FakeWindow = ValidationWindow & {
+type StubWindow = ValidationWindow & {
     errorMessages: string[];
     infoMessages: string[];
     progressTitles: string[];
@@ -40,15 +40,15 @@ type FakeWindow = ValidationWindow & {
     warningMessages: string[];
 };
 
-type FakeOutputChannel = ValidationOutputChannel &
+type StubOutputChannel = ValidationOutputChannel &
     ExtensionLogger & {
         lines: string[];
     };
 
 export function createValidationControllerHarness(options: ValidationHarnessOptions = {}) {
     const sentRequests: RecordedRequest[] = [];
-    const window = createFakeWindow();
-    const outputChannel = createFakeOutputChannel();
+    const window = createStubWindow();
+    const outputChannel = createStubOutputChannel();
     const client: RequestClient = {
         sendRequest: async <R>(method: string, params?: unknown) => {
             sentRequests.push({method, params});
@@ -82,7 +82,7 @@ export function createValidationDocument(
     };
 }
 
-function createFakeWindow(): FakeWindow {
+function createStubWindow(): StubWindow {
     return {
         errorMessages: [],
         infoMessages: [],
@@ -115,7 +115,7 @@ function createFakeWindow(): FakeWindow {
     };
 }
 
-function createFakeOutputChannel(): FakeOutputChannel {
+function createStubOutputChannel(): StubOutputChannel {
     return {
         lines: [],
         trace(message: string) {

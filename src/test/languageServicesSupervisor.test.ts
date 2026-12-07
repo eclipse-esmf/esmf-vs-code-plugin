@@ -29,7 +29,7 @@ import {
 import type {ExtensionLogger} from '../outputChannel';
 import {createSammCliServer, EXTENSION_ROOT, openModel, renderWhenLoaded, SAMM_CLI_TIMEOUT_MS, silentLogger} from './sammCliTestHarness';
 
-class FakeClock implements SupervisorClock {
+class StubClock implements SupervisorClock {
     currentTime = 0;
     scheduledDelays: number[] = [];
     private timers: Array<{at: number; callback: () => void; disposed: boolean}> = [];
@@ -140,7 +140,7 @@ function createHarness(
     embedded = true,
     onClientCreated?: (client: FakeClient, server: FakeServer | undefined, index: number) => void,
 ) {
-    const clock = new FakeClock();
+    const clock = new StubClock();
     const servers: FakeServer[] = [];
     const clients: FakeClient[] = [];
     const clientServers: Array<ManagedLanguageServer | undefined> = [];
@@ -338,7 +338,7 @@ suite('LanguageServicesSupervisor', () => {
     });
 });
 
-// Same wiring as extension.ts (real TurtleLanguageServer + TurtleLanguageClient); only time is faked so retry delays are deterministic.
+// Same wiring as extension.ts (real TurtleLanguageServer + TurtleLanguageClient); only time is stubbed so retry delays are deterministic.
 suite('LanguageServicesSupervisor (real SAMM CLI)', function () {
     this.timeout(SAMM_CLI_TIMEOUT_MS);
     let harness: ReturnType<typeof createRealHarness> | undefined;
@@ -349,7 +349,7 @@ suite('LanguageServicesSupervisor (real SAMM CLI)', function () {
     });
 
     function createRealHarness(executable?: string) {
-        const clock = new FakeClock();
+        const clock = new StubClock();
         const servers: TurtleLanguageServer[] = [];
         const bindings: RequestClient[] = [];
         const logs: string[] = [];
