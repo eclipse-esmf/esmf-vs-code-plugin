@@ -25,6 +25,7 @@ import {
     ManagedLanguageServer,
     ServerExitEvent,
     SupervisorClock,
+    TerminalAction,
 } from '../languageServicesSupervisor';
 import type {ExtensionLogger} from '../outputChannel';
 import {createSammCliServer, EXTENSION_ROOT, openModel, renderWhenLoaded, SAMM_CLI_TIMEOUT_MS, silentLogger} from './sammCliTestHarness';
@@ -147,6 +148,8 @@ function createHarness(
     const bindings: Array<{client: RequestClient; generation: number}> = [];
     const logs: string[] = [];
     const notifications: string[] = [];
+    // What the user picks on each terminal notification, in order; nothing left means the notification was dismissed.
+    const terminalActions: TerminalAction[] = [];
     let serverId = 100;
     let clientIndex = 0;
     const logger: ExtensionLogger = {
@@ -175,7 +178,7 @@ function createHarness(
         unavailableClient: () => ({sendRequest: async () => Promise.reject(new Error('unavailable'))}),
         notifyTerminal: async () => {
             notifications.push('terminal');
-            return undefined;
+            return terminalActions.shift();
         },
         showOutput: () => undefined,
         showSettings: () => undefined,
@@ -183,12 +186,19 @@ function createHarness(
         clock,
     });
     const events = (event: string) => logs.filter(line => line.includes(`event=${event} `) || line.endsWith(`event=${event}`));
-    return {supervisor, clock, servers, clients, clientServers, bindings, logs, notifications, events};
+    return {supervisor, clock, servers, clients, clientServers, bindings, logs, notifications, terminalActions, events};
 }
 
 async function settle(): Promise<void> {
     for (let index = 0; index < 8; index++) {
         await Promise.resolve();
+    }
+}
+
+// For flows that need more microtask turns than one settle(), such as a terminal notification followed by a restart.
+async function settleUntil(condition: () => boolean): Promise<void> {
+    for (let round = 0; round < 10 && !condition(); round++) {
+        await settle();
     }
 }
 
@@ -308,6 +318,51 @@ suite('LanguageServicesSupervisor', () => {
         await harness.supervisor.dispose();
     });
 
+    test('an explicit restart during start-up discards the in-flight candidate', async () => {
+        let restarted: Promise<void> | undefined;
+        const harness: Harness = createHarness([], true, (client, _server, index) => {
+            if (index === 0) {
+                client.duringConnect = () => {
+                    restarted = harness.supervisor.restart('manual override');
+                };
+            }
+        });
+        await start(harness);
+        await restarted;
+        await settle();
+
+        assert.strictEqual(harness.servers.length, 2);
+        assert.strictEqual(harness.servers[0].stops, 1);
+        assert.strictEqual(harness.clients[0].disconnects, 1);
+        assert.ok(!harness.bindings.some(binding => binding.client === harness.clients[0]), 'the discarded client must not be published');
+        assert.strictEqual(harness.bindings.at(-1)?.client, harness.clients[1]);
+        assert.strictEqual(harness.events('running').length, 1);
+        assert.deepStrictEqual(harness.events('retry-scheduled'), []);
+        await harness.supervisor.dispose();
+    });
+
+    test('Restart Now on the terminal notification starts over with a fresh retry budget', async () => {
+        const harness = createHarness([true, true, true, true, true]);
+        harness.terminalActions.push('restart');
+        await start(harness);
+        for (const delay of [1_000, 2_000, 4_000, 8_000]) {
+            harness.clock.advance(delay);
+            await settle();
+        }
+        await settleUntil(() => harness.events('running').length > 0);
+
+        assert.deepStrictEqual(harness.notifications, ['terminal']);
+        assert.strictEqual(harness.servers.length, 6);
+        assert.strictEqual(harness.bindings.at(-1)?.client, harness.clients[5]);
+
+        // With a fresh budget the next failure is retried after the first delay instead of giving up again.
+        harness.servers[5].exit();
+        await settle();
+        assert.strictEqual(harness.clock.scheduledDelays.at(-1), 1_000);
+        assert.deepStrictEqual(harness.notifications, ['terminal']);
+        await harness.supervisor.dispose();
+    });
+
     test('external mode starts no server and manual restart recreates the client', async () => {
         const harness = createHarness([], false);
         await start(harness);
@@ -335,6 +390,28 @@ suite('LanguageServicesSupervisor', () => {
         await settle();
         assert.strictEqual(harness.servers.length, 1);
         assert.strictEqual(harness.notifications.length, 0);
+    });
+
+    test('deactivation during start-up cleans up the in-flight candidate without publishing it', async () => {
+        let disposed: Promise<void> | undefined;
+        const harness: Harness = createHarness([], true, (client, _server, index) => {
+            if (index === 0) {
+                client.duringConnect = () => {
+                    disposed = harness.supervisor.dispose();
+                };
+            }
+        });
+        await start(harness);
+        await disposed;
+        harness.clock.advance(10_000);
+        await settle();
+
+        assert.strictEqual(harness.servers.length, 1);
+        assert.strictEqual(harness.servers[0].stops, 1);
+        assert.strictEqual(harness.clients[0].disconnects, 1);
+        assert.ok(!harness.bindings.some(binding => binding.client === harness.clients[0]), 'the in-flight client must not be published');
+        assert.deepStrictEqual(harness.events('running'), []);
+        assert.deepStrictEqual(harness.clock.scheduledDelays, []);
     });
 });
 
