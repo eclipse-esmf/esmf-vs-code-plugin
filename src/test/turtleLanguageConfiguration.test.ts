@@ -12,6 +12,8 @@
  */
 
 import * as assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
 import * as vscode from 'vscode';
 import {PREDICATE_INDENT} from '../constants';
 import {TURTLE_ON_ENTER_RULES} from '../turtleLanguageConfiguration';
@@ -52,5 +54,17 @@ suite('Turtle on-enter rules', () => {
 
         assert.equal(action?.indentAction, vscode.IndentAction.Outdent);
         assert.equal(action?.appendText, '\n');
+    });
+});
+
+suite('Turtle editor defaults', () => {
+    test('indents with 3 spaces by default, matching the SAMM model convention', () => {
+        const manifest = JSON.parse(readFileSync(resolve(__dirname, '..', '..', 'package.json'), 'utf8')) as {
+            contributes: {configurationDefaults: Record<string, Record<string, unknown>>};
+        };
+        const defaults = manifest.contributes.configurationDefaults['[turtle]'];
+
+        assert.equal(defaults['editor.tabSize'], 3);
+        assert.equal(defaults['editor.insertSpaces'], true);
     });
 });
