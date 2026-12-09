@@ -20,31 +20,31 @@ suite('Graphical View webview controller', () => {
     test('posts only current ID-only navigation for pointer and Enter/Space activation', () => {
         const source = readFileSync(join(__dirname, '..', '..', 'src', 'webview', 'webview.js'), 'utf8');
         const posted: unknown[] = [];
-        let currentMarker: FakeElement | undefined;
-        const diagram = new FakeElement();
-        const viewport = new FakeElement();
+        let currentMarker: StubElement | undefined;
+        const diagram = new StubElement();
+        const viewport = new StubElement();
         viewport.clientWidth = 1000;
         viewport.clientHeight = 800;
         viewport.scrollWidth = 2200;
         viewport.scrollHeight = 1600;
         diagram.contains = candidate => candidate === currentMarker;
         diagram.replaceChildren = fragment => {
-            currentMarker = (fragment as {marker: FakeElement}).marker;
+            currentMarker = (fragment as {marker: StubElement}).marker;
         };
 
-        const elements = new Map<string, FakeElement>([
+        const elements = new Map<string, StubElement>([
             ['#diagram', diagram],
             ['#viewport', viewport],
-            ['#status', new FakeElement()],
-            ['#status-text', new FakeElement()],
-            ['#zoom-value', new FakeElement()],
-            ['#refresh', new FakeElement()],
-            ['#zoom-in', new FakeElement()],
-            ['#zoom-out', new FakeElement()],
-            ['#zoom-reset', new FakeElement()],
-            ['#zoom-fit', new FakeElement()],
+            ['#status', new StubElement()],
+            ['#status-text', new StubElement()],
+            ['#zoom-value', new StubElement()],
+            ['#refresh', new StubElement()],
+            ['#zoom-in', new StubElement()],
+            ['#zoom-out', new StubElement()],
+            ['#zoom-reset', new StubElement()],
+            ['#zoom-fit', new StubElement()],
         ]);
-        const window = new FakeElement();
+        const window = new StubElement();
         const state: {value?: unknown} = {};
         const context = {
             acquireVsCodeApi: () => ({
@@ -56,11 +56,11 @@ suite('Graphical View webview controller', () => {
             }),
             document: {
                 querySelector: (selector: string) => elements.get(selector),
-                importNode: (node: FakeElement) => node,
+                importNode: (node: StubElement) => node,
             },
             window,
-            Element: FakeElement,
-            DOMParser: FakeDomParser,
+            Element: StubElement,
+            DOMParser: StubDomParser,
             requestAnimationFrame: (callback: () => void) => callback(),
             setTimeout: (callback: () => void) => {
                 callback();
@@ -102,21 +102,21 @@ suite('Graphical View webview controller', () => {
 
     test('applies only allow-listed status kinds and preserves complete status text safely', () => {
         const source = readFileSync(join(__dirname, '..', '..', 'src', 'webview', 'webview.js'), 'utf8');
-        const status = new FakeElement();
-        const statusText = new FakeElement();
-        const elements = new Map<string, FakeElement>([
-            ['#diagram', new FakeElement()],
-            ['#viewport', new FakeElement()],
+        const status = new StubElement();
+        const statusText = new StubElement();
+        const elements = new Map<string, StubElement>([
+            ['#diagram', new StubElement()],
+            ['#viewport', new StubElement()],
             ['#status', status],
             ['#status-text', statusText],
-            ['#zoom-value', new FakeElement()],
-            ['#refresh', new FakeElement()],
-            ['#zoom-in', new FakeElement()],
-            ['#zoom-out', new FakeElement()],
-            ['#zoom-reset', new FakeElement()],
-            ['#zoom-fit', new FakeElement()],
+            ['#zoom-value', new StubElement()],
+            ['#refresh', new StubElement()],
+            ['#zoom-in', new StubElement()],
+            ['#zoom-out', new StubElement()],
+            ['#zoom-reset', new StubElement()],
+            ['#zoom-fit', new StubElement()],
         ]);
-        const window = new FakeElement();
+        const window = new StubElement();
         runInNewContext(source, {
             acquireVsCodeApi: () => ({
                 getState: () => undefined,
@@ -125,11 +125,11 @@ suite('Graphical View webview controller', () => {
             }),
             document: {
                 querySelector: (selector: string) => elements.get(selector),
-                importNode: (node: FakeElement) => node,
+                importNode: (node: StubElement) => node,
             },
             window,
-            Element: FakeElement,
-            DOMParser: FakeDomParser,
+            Element: StubElement,
+            DOMParser: StubDomParser,
             requestAnimationFrame: () => undefined,
             setTimeout: () => 0,
             Number,
@@ -163,7 +163,7 @@ suite('Graphical View webview controller', () => {
     });
 });
 
-class FakeElement {
+class StubElement {
     readonly attributes = new Map<string, string>();
     readonly listeners = new Map<string, (event: never) => void>();
     textContent = '';
@@ -190,7 +190,7 @@ class FakeElement {
         this.listeners.get(type)?.(event as never);
     }
 
-    closest(): FakeElement {
+    closest(): StubElement {
         return this;
     }
 
@@ -199,8 +199,8 @@ class FakeElement {
     }
 }
 
-class FakeSvg extends FakeElement {
-    constructor(private readonly marker: FakeElement) {
+class StubSvg extends StubElement {
+    constructor(private readonly marker: StubElement) {
         super('', 'svg');
     }
 
@@ -208,23 +208,23 @@ class FakeSvg extends FakeElement {
         return name === 'width' ? '2200' : name === 'height' ? '1600' : null;
     }
 
-    querySelectorAll(): FakeElement[] {
+    querySelectorAll(): StubElement[] {
         return [this.marker];
     }
 }
 
-class FakeDomParser {
-    parseFromString(svgText: string, mediaType: string): FakeXmlDocument {
+class StubDomParser {
+    parseFromString(svgText: string, mediaType: string): StubXmlDocument {
         assert.equal(mediaType, 'image/svg+xml');
         const id = svgText.match(/gv-(?:header|attribute)-[a-z0-9]{16,32}/)?.[0];
-        const marker = new FakeElement(id ?? '');
-        return new FakeXmlDocument(new FakeSvg(marker), svgText.includes('<parsererror'));
+        const marker = new StubElement(id ?? '');
+        return new StubXmlDocument(new StubSvg(marker), svgText.includes('<parsererror'));
     }
 }
 
-class FakeXmlDocument {
+class StubXmlDocument {
     constructor(
-        readonly documentElement: FakeSvg,
+        readonly documentElement: StubSvg,
         private readonly parserError: boolean,
     ) {}
 

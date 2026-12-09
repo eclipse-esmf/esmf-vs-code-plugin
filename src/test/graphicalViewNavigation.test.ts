@@ -14,59 +14,23 @@
 import * as assert from 'node:assert/strict';
 import * as vscode from 'vscode';
 import {findReusableTextEditorViewColumn} from '../graphicalView';
-import {resolveGraphicalViewNavigation, validateGraphicalViewResolveResult} from '../graphicalViewNavigation';
-import type {GraphicalViewRenderResult} from '../graphicalViewProtocol';
+import {LspGraphicalViewClient} from '../graphicalViewClient';
+import {GraphicalViewNavigationResolution, resolveGraphicalViewNavigation, validateGraphicalViewResolveResult} from '../graphicalViewNavigation';
+import type {GraphicalViewAttributeTarget, GraphicalViewRenderResult, GraphicalViewTarget} from '../graphicalViewProtocol';
 import {
     createGraphicalViewDocument,
     createGraphicalViewHarness,
     flushPromises,
     openGraphicalView,
+    RecordingGraphicalViewClient,
 } from './graphicalViewTestHarness';
+import {modelUri, openModel, renderWhenLoaded, SAMM_CLI_TIMEOUT_MS, SammCliSession, startSammCliSession, TEST_NAMESPACE} from './sammCliTestHarness';
 
 const OWNER = 'urn:samm:example.graphical:1.0.0#Aspect';
 const PREDICATE = 'urn:samm:org.eclipse.esmf.samm:meta-model:2.2.0#description';
+const PREFERRED_NAME = 'urn:samm:org.eclipse.esmf.samm:meta-model:2.2.0#preferredName';
 
 suite('Graphical View source navigation', () => {
-    test('dispatches trusted element and language-qualified attribute locators to distinct LSP methods', async () => {
-        const harness = createGraphicalViewHarness();
-        const cancellation = new vscode.CancellationTokenSource();
-        harness.client.resolveResult = {location: null, warning: 'notFound'};
-
-        await resolveGraphicalViewNavigation(
-            harness.client,
-            'file:///tmp/source.ttl',
-            {id: 'gv-header-aaaaaaaaaaaaaaaa', kind: 'elementHeader', elementUrn: OWNER},
-            cancellation.token,
-        );
-        await resolveGraphicalViewNavigation(
-            harness.client,
-            'file:///tmp/source.ttl',
-            {
-                id: 'gv-attribute-bbbbbbbbbbbbbbbb',
-                kind: 'attributeRow',
-                ownerUrn: OWNER,
-                predicateUrn: PREDICATE,
-                selection: 'singleOccurrence',
-                language: 'de',
-            },
-            cancellation.token,
-        );
-
-        assert.deepEqual(harness.client.resolveRequests[0].params, {
-            sourceUri: 'file:///tmp/source.ttl',
-            elementUrn: OWNER,
-        });
-        assert.deepEqual(harness.client.attributeResolveRequests[0].params, {
-            sourceUri: 'file:///tmp/source.ttl',
-            ownerUrn: OWNER,
-            predicateUrn: PREDICATE,
-            selection: 'singleOccurrence',
-            language: 'de',
-        });
-        cancellation.dispose();
-        harness.controller.dispose();
-    });
-
     test('validates local file locations and rejects invalid ranges, remote URIs, and ambiguous result shapes', () => {
         const valid = validateGraphicalViewResolveResult({
             location: {
@@ -199,67 +163,6 @@ suite('Graphical View source navigation', () => {
         harness.controller.dispose();
     });
 
-    test('resolver warnings do not inspect tabs or open an editor', async () => {
-        const harness = createGraphicalViewHarness();
-        const document = createGraphicalViewDocument('/tmp/not-found-before-tabs.ttl');
-        harness.workspace.available.add(document.uri.toString());
-        await openGraphicalView(harness, document);
-        const id = successfulHeaderId();
-        harness.client.requests[0].deferred.resolve(headerResult(document, id));
-        await flushPromises();
-        harness.client.resolveResult = {location: null, warning: 'notFound'};
-
-        harness.panels.panels[0].emitMessage({type: 'navigate', version: 1, targetId: id});
-        await flushPromises();
-
-        assert.deepEqual(harness.window.warnings, ['The graphical target no longer exists in the current model.']);
-        assert.deepEqual(harness.window.openedEditors, []);
-        harness.controller.dispose();
-    });
-
-    test('opens current multilingual and wrapped attribute targets using only the accepted sidecar', async () => {
-        const harness = createGraphicalViewHarness();
-        const document = createGraphicalViewDocument('/tmp/navigation.ttl');
-        harness.workspace.available.add(document.uri.toString());
-        await openGraphicalView(harness, document);
-        const ids = [
-            'gv-attribute-aaaaaaaaaaaaaaaa',
-            'gv-attribute-bbbbbbbbbbbbbbbb',
-            'gv-attribute-cccccccccccccccc',
-        ];
-        const result: GraphicalViewRenderResult = {
-            uri: document.uri.toString(),
-            svg: `<svg>${ids.map(id => `<g id="${id}"><text>row</text></g>`).join('')}</svg>`,
-            targets: [
-                {id: ids[0], kind: 'attributeRow', ownerUrn: OWNER, predicateUrn: PREDICATE, selection: 'singleOccurrence', language: 'de'},
-                {id: ids[1], kind: 'attributeRow', ownerUrn: OWNER, predicateUrn: PREDICATE, selection: 'singleOccurrence', language: 'en'},
-                {id: ids[2], kind: 'attributeRow', ownerUrn: OWNER, predicateUrn: PREDICATE, selection: 'predicateStart'},
-            ],
-            warnings: [],
-        };
-        harness.client.requests[0].deferred.resolve(result);
-        await flushPromises();
-        harness.client.resolveResult = {
-            location: {uri: document.uri.toString(), range: positions(8, 3, 8, 11)},
-        };
-
-        for (const id of ids) {
-            harness.panels.panels[0].emitMessage({type: 'navigate', version: 1, targetId: id});
-            await flushPromises();
-            await flushPromises();
-        }
-
-        assert.deepEqual(harness.client.attributeResolveRequests.map(request => request.params.language), ['de', 'en', undefined]);
-        assert.deepEqual(harness.client.attributeResolveRequests.map(request => request.params.selection), [
-            'singleOccurrence',
-            'singleOccurrence',
-            'predicateStart',
-        ]);
-        assert.equal(harness.window.openedEditors.length, 3);
-        assert.ok(harness.window.openedEditors.every(opened => opened.editor.selection.isEqual(new vscode.Selection(8, 3, 8, 11))));
-        harness.controller.dispose();
-    });
-
     test('rejects stale, fake, malformed, extra-field, warning, non-file, and editor-open paths', async () => {
         const harness = createGraphicalViewHarness();
         const document = createGraphicalViewDocument('/tmp/rejected.ttl');
@@ -300,6 +203,117 @@ suite('Graphical View source navigation', () => {
         assert.equal(harness.window.warnings.length, 3);
         assert.ok(harness.window.warnings.every(message => !message.includes('hostile')));
         harness.controller.dispose();
+    });
+});
+
+suite('Graphical View source navigation (real SAMM CLI)', function () {
+    this.timeout(SAMM_CLI_TIMEOUT_MS);
+    let session: SammCliSession;
+    let client: LspGraphicalViewClient;
+    let cancellation: vscode.CancellationTokenSource;
+    let vehicle: vscode.Uri;
+    let targets: GraphicalViewTarget[];
+
+    suiteSetup(async () => {
+        session = await startSammCliSession();
+        client = new LspGraphicalViewClient(session.client);
+        cancellation = new vscode.CancellationTokenSource();
+        vehicle = await openModel('Vehicle.ttl');
+        targets = (await renderWhenLoaded(session.client, vehicle, true)).targets;
+    });
+
+    suiteTeardown(async () => {
+        cancellation?.dispose();
+        await session?.dispose();
+    });
+
+    async function navigate(target: GraphicalViewTarget): Promise<{uri: vscode.Uri; range: vscode.Range; document: vscode.TextDocument}> {
+        const resolution = await resolveGraphicalViewNavigation(client, vehicle.toString(), target, cancellation.token);
+        assert.equal(resolution.kind, 'location', JSON.stringify(resolution));
+        const {uri, range} = resolution as Extract<GraphicalViewNavigationResolution, {kind: 'location'}>;
+        return {uri, range, document: await vscode.workspace.openTextDocument(uri)};
+    }
+
+    function header(localName: string): GraphicalViewTarget {
+        const target = targets.find(candidate => candidate.kind === 'elementHeader' && candidate.elementUrn === `${TEST_NAMESPACE}${localName}`);
+        assert.ok(target, `no header target for ${localName}`);
+        return target;
+    }
+
+    function attributeRows(predicateUrn: string, language: string): GraphicalViewAttributeTarget[] {
+        return targets.filter(
+            (target): target is GraphicalViewAttributeTarget =>
+                target.kind === 'attributeRow'
+                && target.ownerUrn === `${TEST_NAMESPACE}Vehicle`
+                && target.predicateUrn === predicateUrn
+                && target.language === language,
+        );
+    }
+
+    test('dispatches element and language-qualified attribute targets to distinct LSP methods', async () => {
+        const recording = new RecordingGraphicalViewClient(client);
+        const [german] = attributeRows(PREFERRED_NAME, 'de');
+
+        const element = await resolveGraphicalViewNavigation(recording, vehicle.toString(), header('Vehicle'), cancellation.token);
+        const attribute = await resolveGraphicalViewNavigation(recording, vehicle.toString(), german, cancellation.token);
+
+        assert.deepEqual(recording.resolveRequests, [{sourceUri: vehicle.toString(), elementUrn: `${TEST_NAMESPACE}Vehicle`}]);
+        assert.deepEqual(recording.attributeResolveRequests, [
+            {
+                sourceUri: vehicle.toString(),
+                ownerUrn: `${TEST_NAMESPACE}Vehicle`,
+                predicateUrn: PREFERRED_NAME,
+                selection: german.selection,
+                language: 'de',
+            },
+        ]);
+        assert.equal(element.kind, 'location');
+        assert.equal(attribute.kind, 'location');
+    });
+
+    test('navigates element headers to their definition, including one in another file', async () => {
+        const local = await navigate(header('Vehicle'));
+        assert.equal(local.uri.fsPath, vehicle.fsPath);
+        assert.equal(local.document.getText(local.range), 'Vehicle');
+
+        // The server returns the cross-file location as `file:/C:/...`; it must still map to the local file.
+        const crossFile = await navigate(header('Position'));
+        assert.equal(crossFile.uri.fsPath, modelUri('Position.ttl').fsPath);
+        assert.equal(crossFile.document.getText(crossFile.range), 'Position');
+    });
+
+    test('navigates multilingual attribute rows to the literal of the matching language', async () => {
+        const [german] = attributeRows(PREFERRED_NAME, 'de');
+        const [english] = attributeRows(PREFERRED_NAME, 'en');
+
+        const de = await navigate(german);
+        const en = await navigate(english);
+
+        assert.match(de.document.lineAt(de.range.start.line).text, /"Fahrzeug"@de/);
+        assert.match(en.document.lineAt(en.range.start.line).text, /"vehicle"@en/);
+    });
+
+    test('navigates every row of a wrapped attribute to the same literal', async () => {
+        const wrapped = attributeRows(PREDICATE, 'en');
+        assert.ok(wrapped.length > 1, 'the long English description should wrap into several rows');
+
+        const locations = await Promise.all(wrapped.map(navigate));
+
+        for (const location of locations) {
+            assert.ok(location.range.isEqual(locations[0].range));
+            assert.match(location.document.lineAt(location.range.start.line).text, /deliberately long English description/);
+        }
+    });
+
+    test('reports a missing element as no longer existing', async () => {
+        const resolution = await resolveGraphicalViewNavigation(
+            client,
+            vehicle.toString(),
+            {id: 'gv-header-00000000000000000000000000000000', kind: 'elementHeader', elementUrn: `${TEST_NAMESPACE}Missing`},
+            cancellation.token,
+        );
+
+        assert.deepEqual(resolution, {kind: 'warning', message: 'The graphical target no longer exists in the current model.'});
     });
 });
 

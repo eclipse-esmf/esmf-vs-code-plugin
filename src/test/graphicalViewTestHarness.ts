@@ -102,7 +102,46 @@ export class FakeGraphicalViewClient implements GraphicalViewClient {
     }
 }
 
-export class FakeGraphicalViewPanel implements GraphicalViewPanel {
+/** Forwards every call to a real client (e.g. one connected to the SAMM CLI) and records the requests. */
+export class RecordingGraphicalViewClient implements GraphicalViewClient {
+    readonly renders: Array<{readonly params: GraphicalViewRenderParams; readonly result: Promise<GraphicalViewRenderResult>}> = [];
+    readonly resolveRequests: GraphicalViewResolveTargetParams[] = [];
+    readonly attributeResolveRequests: GraphicalViewResolveAttributeTargetParams[] = [];
+
+    constructor(private readonly delegate: GraphicalViewClient) {}
+
+    isAvailable(): boolean {
+        return this.delegate.isAvailable();
+    }
+
+    onDidChangeAvailability(listener: (available: boolean) => void): vscode.Disposable {
+        return this.delegate.onDidChangeAvailability(listener);
+    }
+
+    render(params: GraphicalViewRenderParams, token: vscode.CancellationToken): Promise<GraphicalViewRenderResult> {
+        const result = Promise.resolve(this.delegate.render(params, token));
+        this.renders.push({params, result});
+        return result;
+    }
+
+    resolveElement(
+        params: GraphicalViewResolveTargetParams,
+        token: vscode.CancellationToken,
+    ): Promise<GraphicalViewResolveTargetResult> {
+        this.resolveRequests.push(params);
+        return Promise.resolve(this.delegate.resolveElement(params, token));
+    }
+
+    resolveAttribute(
+        params: GraphicalViewResolveAttributeTargetParams,
+        token: vscode.CancellationToken,
+    ): Promise<GraphicalViewResolveAttributeTargetResult> {
+        this.attributeResolveRequests.push(params);
+        return Promise.resolve(this.delegate.resolveAttribute(params, token));
+    }
+}
+
+export class StubGraphicalViewPanel implements GraphicalViewPanel {
     readonly deliveries: GraphicalViewDelivery[] = [];
     revealCount = 0;
     disposeCount = 0;
@@ -180,32 +219,38 @@ export class FakeGraphicalViewPanel implements GraphicalViewPanel {
     }
 }
 
-export class FakeGraphicalViewPanelFactory implements GraphicalViewPanelFactory {
-    readonly panels: FakeGraphicalViewPanel[] = [];
+export class StubGraphicalViewPanelFactory implements GraphicalViewPanelFactory {
+    readonly panels: StubGraphicalViewPanel[] = [];
 
-    create(_sourceUri: string): FakeGraphicalViewPanel {
-        const panel = new FakeGraphicalViewPanel();
+    create(_sourceUri: string): StubGraphicalViewPanel {
+        const panel = new StubGraphicalViewPanel();
         this.panels.push(panel);
         return panel;
     }
 }
 
-export function createGraphicalViewHarness(client = new FakeGraphicalViewClient()) {
-    return createHarness(client, new FakeWindow());
+export function createGraphicalViewHarness(): GraphicalViewHarness<FakeGraphicalViewClient, StubWindow>;
+export function createGraphicalViewHarness<TClient extends GraphicalViewClient>(client: TClient): GraphicalViewHarness<TClient, StubWindow>;
+export function createGraphicalViewHarness(client: GraphicalViewClient = new FakeGraphicalViewClient()) {
+    return createHarness(client, new StubWindow());
 }
 
-export function createGraphicalViewHarnessWithWindow<TWindow extends GraphicalViewWindow>(
+export function createGraphicalViewHarnessWithWindow<TWindow extends GraphicalViewWindow, TClient extends GraphicalViewClient>(
     window: TWindow,
-    client = new FakeGraphicalViewClient(),
-) {
+    client: TClient,
+): GraphicalViewHarness<TClient, TWindow> {
     return createHarness(client, window);
 }
 
-function createHarness<TWindow extends GraphicalViewWindow>(client: FakeGraphicalViewClient, window: TWindow) {
-    const panels = new FakeGraphicalViewPanelFactory();
-    const commands = new FakeCommands();
-    const workspace = new FakeWorkspace();
-    const outputChannel = new FakeOutputChannel();
+export type GraphicalViewHarness<TClient extends GraphicalViewClient, TWindow extends GraphicalViewWindow> = ReturnType<
+    typeof createHarness<TClient, TWindow>
+>;
+
+function createHarness<TClient extends GraphicalViewClient, TWindow extends GraphicalViewWindow>(client: TClient, window: TWindow) {
+    const panels = new StubGraphicalViewPanelFactory();
+    const commands = new StubCommands();
+    const workspace = new StubWorkspace();
+    const outputChannel = new StubOutputChannel();
     const controller = new GraphicalViewController(client, panels, commands, window, workspace, outputChannel);
     const context = {subscriptions: [] as vscode.Disposable[]};
     controller.register(context);
@@ -230,18 +275,18 @@ export function successfulResult(
 }
 
 export async function openGraphicalView(
-    harness: ReturnType<typeof createGraphicalViewHarness>,
+    harness: GraphicalViewHarness<GraphicalViewClient, StubWindow>,
     document: GraphicalViewDocument,
 ): Promise<void> {
     harness.window.activeTextEditor = {document};
     await harness.commands.execute('semantic-models.openGraphicalView');
 }
 
-export function lastStatus(panel: FakeGraphicalViewPanel): GraphicalViewStatus | undefined {
+export function lastStatus(panel: StubGraphicalViewPanel): GraphicalViewStatus | undefined {
     return panel.deliveries.filter(delivery => delivery.type === 'status').at(-1)?.status;
 }
 
-export function renderDeliveries(panel: FakeGraphicalViewPanel): Array<Extract<GraphicalViewDelivery, {type: 'render'}>> {
+export function renderDeliveries(panel: StubGraphicalViewPanel): Array<Extract<GraphicalViewDelivery, {type: 'render'}>> {
     return panel.deliveries.filter((delivery): delivery is Extract<GraphicalViewDelivery, {type: 'render'}> =>
         delivery.type === 'render',
     );
@@ -251,7 +296,18 @@ export async function flushPromises(): Promise<void> {
     await new Promise<void>(resolve => setImmediate(resolve));
 }
 
-class FakeCommands implements GraphicalViewCommands {
+/** Polls until the predicate holds; for asynchronous work such as real SAMM CLI requests or VS Code editor changes. */
+export async function waitFor(predicate: () => boolean, description: string, timeoutMs = 10_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (!predicate()) {
+        if (Date.now() >= deadline) {
+            throw new Error(`Timed out waiting for ${description}.`);
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+    }
+}
+
+class StubCommands implements GraphicalViewCommands {
     private readonly callbacks = new Map<string, () => unknown>();
 
     registerCommand(command: string, callback: () => unknown): vscode.Disposable {
@@ -264,7 +320,7 @@ class FakeCommands implements GraphicalViewCommands {
     }
 }
 
-export class FakeWindow implements GraphicalViewWindow {
+export class StubWindow implements GraphicalViewWindow {
     activeTextEditor: {document: GraphicalViewDocument} | undefined;
     readonly tabGroups: {all: vscode.TabGroup[]} = {all: []};
     readonly warnings: string[] = [];
@@ -304,7 +360,7 @@ export class FakeWindow implements GraphicalViewWindow {
     }
 }
 
-class FakeWorkspace implements GraphicalViewWorkspace {
+class StubWorkspace implements GraphicalViewWorkspace {
     readonly available = new Set<string>();
     private saveListener: ((document: GraphicalViewDocument) => void) | undefined;
     private availabilityListener: ((sourceUri: string, available: boolean) => void) | undefined;
@@ -346,7 +402,7 @@ class FakeWorkspace implements GraphicalViewWorkspace {
     }
 }
 
-class FakeOutputChannel implements ExtensionLogger {
+class StubOutputChannel implements ExtensionLogger {
     readonly lines: string[] = [];
     trace(message: string): void {
         this.lines.push(`[trace] ${message}`);

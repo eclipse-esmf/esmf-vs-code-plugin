@@ -50,8 +50,17 @@ export class TurtleLanguageServer {
 
         this.serverProcess = this.spawnProcess(executable, args);
         this.serverStreams = {reader: this.serverProcess.stdout, writer: this.serverProcess.stdin};
+        await this.waitForSpawn(this.serverProcess);
+    }
+
+    // Spawn failures (e.g. a missing executable) are reported asynchronously; surface them as a failed start.
+    private async waitForSpawn(serverProcess: ChildProcessWithoutNullStreams): Promise<void> {
+        await new Promise<void>((resolve, reject) => {
+            serverProcess.once('spawn', resolve);
+            serverProcess.once('error', reject);
+        });
         this.outputChannel.info(
-            `[language-server] event=spawned mode=${this.sammCliExecutablePath.endsWith('.jar') ? 'jar' : 'native'} transport=stdio pid=${String(this.serverProcess.pid)}`,
+            `[language-server] event=spawned mode=${this.sammCliExecutablePath.endsWith('.jar') ? 'jar' : 'native'} transport=stdio pid=${String(serverProcess.pid)}`,
         );
     }
 

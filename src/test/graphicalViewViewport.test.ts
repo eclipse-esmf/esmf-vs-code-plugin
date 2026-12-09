@@ -338,38 +338,38 @@ interface Point {
 }
 
 class WebviewHarness {
-    readonly viewport = new FakeViewport();
-    readonly diagram = new FakeElement();
-    readonly window = new FakeElement();
+    readonly viewport = new StubViewport();
+    readonly diagram = new StubElement();
+    readonly window = new StubElement();
     readonly posted: unknown[] = [];
     readonly frames: Array<() => void> = [];
     readonly timeouts: Array<() => void> = [];
     savedState: Record<string, unknown> = {};
     setStateCalls = 0;
-    svg?: FakeSvg;
+    svg?: StubSvg;
     wheelOptions?: {passive?: boolean};
-    private readonly elements: Map<string, FakeElement>;
+    private readonly elements: Map<string, StubElement>;
 
     constructor(savedState?: unknown) {
         this.viewport.onWheelOptions = options => {
             this.wheelOptions = options;
         };
         this.diagram.replaceChildren = child => {
-            this.svg = child as FakeSvg;
+            this.svg = child as StubSvg;
             this.svg.viewport = this.viewport;
         };
         this.viewport.currentSvg = () => this.svg;
         this.elements = new Map([
             ['#diagram', this.diagram],
             ['#viewport', this.viewport],
-            ['#status', new FakeElement()],
-            ['#status-text', new FakeElement()],
-            ['#zoom-value', new FakeElement()],
-            ['#refresh', new FakeElement()],
-            ['#zoom-in', new FakeElement()],
-            ['#zoom-out', new FakeElement()],
-            ['#zoom-reset', new FakeElement()],
-            ['#zoom-fit', new FakeElement()],
+            ['#status', new StubElement()],
+            ['#status-text', new StubElement()],
+            ['#zoom-value', new StubElement()],
+            ['#refresh', new StubElement()],
+            ['#zoom-in', new StubElement()],
+            ['#zoom-out', new StubElement()],
+            ['#zoom-reset', new StubElement()],
+            ['#zoom-fit', new StubElement()],
         ]);
         runInNewContext(source, {
             acquireVsCodeApi: () => ({
@@ -382,11 +382,11 @@ class WebviewHarness {
             }),
             document: {
                 querySelector: (selector: string) => this.elements.get(selector),
-                importNode: (node: FakeSvg) => node,
+                importNode: (node: StubSvg) => node,
             },
             window: this.window,
-            Element: FakeElement,
-            DOMParser: FakeDomParser,
+            Element: StubElement,
+            DOMParser: StubDomParser,
             requestAnimationFrame: (callback: () => void) => {
                 this.frames.push(callback);
                 return this.frames.length;
@@ -456,7 +456,7 @@ class WebviewHarness {
     }
 }
 
-class FakeElement {
+class StubElement {
     readonly attributes = new Map<string, string>();
     readonly listeners = new Map<string, (event: never) => void>();
     textContent = '';
@@ -478,10 +478,10 @@ class FakeElement {
     }
 }
 
-class FakeViewport extends FakeElement {
+class StubViewport extends StubElement {
     clientWidth = 1000;
     clientHeight = 800;
-    currentSvg: () => FakeSvg | undefined = () => undefined;
+    currentSvg: () => StubSvg | undefined = () => undefined;
     onSvgResize?: () => void;
     private left = 0;
     private top = 0;
@@ -523,8 +523,8 @@ class FakeViewport extends FakeElement {
     }
 }
 
-class FakeSvg extends FakeElement {
-    viewport?: FakeViewport;
+class StubSvg extends StubElement {
+    viewport?: StubViewport;
     width: number;
     height: number;
     readonly baseWidth: number;
@@ -556,7 +556,7 @@ class FakeSvg extends FakeElement {
         this.viewport?.onSvgResize?.();
     }
 
-    querySelectorAll(): FakeElement[] {
+    querySelectorAll(): StubElement[] {
         return [];
     }
 
@@ -571,18 +571,18 @@ class FakeSvg extends FakeElement {
     }
 }
 
-class FakeDomParser {
-    parseFromString(svgText: string, mediaType: string): FakeXmlDocument {
+class StubDomParser {
+    parseFromString(svgText: string, mediaType: string): StubXmlDocument {
         assert.equal(mediaType, 'image/svg+xml');
         const width = Number(svgText.match(/width="([^"]+)"/)?.[1] ?? 0);
         const height = Number(svgText.match(/height="([^"]+)"/)?.[1] ?? 0);
-        return new FakeXmlDocument(new FakeSvg(width, height), svgText.includes('<parsererror'));
+        return new StubXmlDocument(new StubSvg(width, height), svgText.includes('<parsererror'));
     }
 }
 
-class FakeXmlDocument {
+class StubXmlDocument {
     constructor(
-        readonly documentElement: FakeSvg,
+        readonly documentElement: StubSvg,
         private readonly parserError: boolean,
     ) {}
 
